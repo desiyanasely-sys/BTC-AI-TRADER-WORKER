@@ -310,7 +310,7 @@ async function getMarket(env){
  const coreReady=Number.isFinite(p)&&p>0&&Number.isFinite(fr)&&!!o;
  const sourceParts=[tickerIsBinance&&"price Binance",fundingIsBinance&&"funding Binance",oiIsBinance&&"open interest Binance",!tickerIsBinance&&!!okx.ticker&&"price OKX fallback",!fundingIsBinance&&!!okx.funding&&"funding OKX fallback",!oiIsBinance&&!bybitOiSummary.complete&&!!okx.openInterest&&"open interest OKX fallback",bybitTicker&&"price/funding/OI Bybit fallback",c15IsBybit&&"15m candles Bybit",c1hIsBybit&&"1h candles Bybit"].filter(Boolean);
  return {
-  symbol:tickerIsBinance?"BTCUSDT":"BTC-USDT-SWAP",
+  symbol:bybitTicker?"BTCUSDT":tickerIsBinance?"BTCUSDT":"BTC-USDT-SWAP",
   source:sourceParts.join(" · ")||"Multi-source fallback",
   capturedAt:new Date().toISOString(),
   price:Number.isFinite(p)?p:null,
