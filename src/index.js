@@ -34,25 +34,22 @@ async function getOkxJson(path){
  if(cached){
   const saved=await cached.json();
   if(saved.code==="0")return saved.data||[];
+  if(saved.__cooldown)throw new Error(saved.__cooldown);
  }
- let data,lastError;
- for(let attempt=0;attempt<3;attempt++){
-  try{
-   data=await getJson(url);
-   if(data.code==="0"){
-    const response=new Response(JSON.stringify(data),{headers:{"content-type":"application/json","cache-control":"public, max-age=30"}});
-    await cache.put(cacheKey,response);
-    return data.data||[];
-   }
-   lastError=new Error("OKX API "+data.code+": "+data.msg);
-   if(data.code!=="50011")break;
-  }catch(error){
-   lastError=error;
-   if(!String(error.message).includes("HTTP 429"))break;
+ try{
+  const data=await getJson(url);
+  if(data.code!=="0")throw new Error("OKX API "+data.code+": "+data.msg);
+  const response=new Response(JSON.stringify(data),{headers:{"content-type":"application/json","cache-control":"public, max-age=60"}});
+  await cache.put(cacheKey,response);
+  return data.data||[];
+ }catch(error){
+  const message=String(error.message||error);
+  if(message.includes("HTTP 429")||message.includes("50011")){
+   const cooldown=new Response(JSON.stringify({__cooldown:"OKX rate limit aktif; gunakan cache atau tunggu sebelum mencoba lagi. ("+message+")"}),{headers:{"content-type":"application/json","cache-control":"public, max-age=30"}});
+   await cache.put(cacheKey,cooldown);
   }
-  await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+  throw error;
  }
- throw lastError||new Error("OKX request failed");
 }
 function okxRowsToCandles(rows){
  return rows.slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
@@ -214,7 +211,7 @@ async function getMarket(env){
   ticker:"/fapi/v1/ticker/24hr?symbol=BTCUSDT",
   funding:"/fapi/v1/premiumIndex?symbol=BTCUSDT",
   openInterest:"/fapi/v1/openInterest?symbol=BTCUSDT",
-  oiHistory:"/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25",
+  oiHistory:"/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=30",
   candles15m:"/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220",
   candles1h:"/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220"
  };
@@ -235,10 +232,19 @@ async function getMarket(env){
   candles15m:"/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220",
   candles1h:"/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220"
  };
- const needOkx=!binance.ticker||!binance.funding||!binance.openInterest||!binance.candles15m||!binance.candles1h||!binance.oiHistory;
- const okxSettled=needOkx?await Promise.allSettled(Object.entries(okxPaths).map(([,path])=>getOkxJson(path))):[];
+ const okxNeeds={
+  ticker:!binance.ticker,
+  funding:!binance.funding,
+  openInterest:!binance.openInterest,
+  oiHistory:!summarizeOiHistory(binance.oiHistory||[],"sumOpenInterest","timestamp").complete,
+  markPrice:!binance.funding?.markPrice,
+  candles15m:!binance.candles15m,
+  candles1h:!binance.candles1h
+ };
+ const okxKeys=Object.keys(okxPaths).filter(key=>okxNeeds[key]);
+ const okxSettled=await Promise.allSettled(okxKeys.map(key=>getOkxJson(okxPaths[key])));
  const okx={};
- if(needOkx)Object.keys(okxPaths).forEach((key,i)=>{
+ okxKeys.forEach((key,i)=>{
   const result=okxSettled[i];
   if(result.status==="fulfilled")okx[key]=result.value;
   else diagnostics["okx"+key[0].toUpperCase()+key.slice(1)]=String(result.reason?.message||result.reason);
@@ -430,7 +436,7 @@ export default {async fetch(request,env,ctx){
       const cached=await edgeCache.match(cacheKey);
       if(cached)return cached;
       const payload=await getChart(url,env);
-      const response=new Response(JSON.stringify(payload,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"public, max-age=15"}});
+      const response=new Response(JSON.stringify(payload,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"public, max-age=60"}});
       await edgeCache.put(cacheKey,response.clone());
       return response;
     }
