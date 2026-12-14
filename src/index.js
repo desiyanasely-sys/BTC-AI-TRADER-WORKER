@@ -12,7 +12,7 @@ async function getBinanceJson(path,env){
   const errors=[];
   if(env?.BINANCE_RELAY_URL&&env?.BINANCE_RELAY_TOKEN){
     try{
-      const base=String(env.BINANCE_RELAY_URL).replace(/\\/+$/,"");
+      const base=String(env.BINANCE_RELAY_URL).replace(/\/+$/,"");
       const response=await fetch(base+"/binance?path="+encodeURIComponent(path),{
         headers:{"authorization":"Bearer "+env.BINANCE_RELAY_TOKEN,"accept":"application/json"},
         signal:AbortSignal.timeout(8000)
