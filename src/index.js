@@ -33,29 +33,40 @@ async function getBinanceJson(path,env){
   throw new Error("Binance Futures unavailable without exhausting host retries: "+errors.join(" | "));
 }
 async function getOkxJson(path){
- const url="https://openapi.okx.com"+path;
- const cacheKey=new Request(url,{method:"GET"});
- const cache=caches.default;
- const cached=await cache.match(cacheKey);
- if(cached){
-  const saved=await cached.json();
-  if(saved.code==="0")return saved.data||[];
-  if(saved.__cooldown)throw new Error(saved.__cooldown);
- }
- try{
-  const data=await getJson(url);
-  if(data.code!=="0")throw new Error("OKX API "+data.code+": "+data.msg);
-  const response=new Response(JSON.stringify(data),{headers:{"content-type":"application/json","cache-control":"public, max-age=60"}});
-  await cache.put(cacheKey,response);
-  return data.data||[];
- }catch(error){
-  const message=String(error.message||error);
-  if(message.includes("HTTP 429")||message.includes("50011")){
-   const cooldown=new Response(JSON.stringify({__cooldown:"OKX rate limit aktif; gunakan cache atau tunggu sebelum mencoba lagi. ("+message+")"}),{headers:{"content-type":"application/json","cache-control":"public, max-age=30"}});
-   await cache.put(cacheKey,cooldown);
+ const errors=[];
+ for(const host of ["https://openapi.okx.com","https://www.okx.com"]){
+  const url=host+path,cacheKey=new Request(url,{method:"GET"}),cache=caches.default;
+  const cached=await cache.match(cacheKey);
+  if(cached){
+   const saved=await cached.json();
+   if(saved.code==="0")return saved.data||[];
+   if(saved.__cooldown){errors.push(saved.__cooldown);continue;}
   }
-  throw error;
+  try{
+   const data=await getJson(url);
+   if(data.code!=="0")throw new Error("OKX API "+data.code+": "+data.msg);
+   await cache.put(cacheKey,new Response(JSON.stringify(data),{headers:{"content-type":"application/json","cache-control":"public, max-age=60"}}));
+   return data.data||[];
+  }catch(error){
+   const message=String(error.message||error);errors.push(message);
+   if(message.includes("HTTP 429")||message.includes("50011")){
+    await cache.put(cacheKey,new Response(JSON.stringify({__cooldown:"OKX rate limit aktif ("+message+")"}),{headers:{"content-type":"application/json","cache-control":"public, max-age=20"}}));
+   }
+  }
  }
+ throw new Error("Semua domain OKX gagal: "+errors.join(" | "));
+}
+async function getBybitJson(path){
+ const errors=[];
+ // Indonesia-specific hostname is the documented regional API domain.
+ for(const host of ["https://api.bybit.id","https://api.bytick.com","https://api.bybit.com"]){
+  try{
+   const payload=await getJson(host+path);
+   if(Number(payload.retCode)!==0)throw new Error("Bybit API "+payload.retCode+": "+payload.retMsg);
+   return payload.result||{};
+  }catch(error){errors.push(String(error.message||error));}
+ }
+ throw new Error("Semua domain Bybit gagal: "+errors.join(" | "));
 }
 function okxRowsToCandles(rows){
  return rows.slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
@@ -274,17 +285,15 @@ async function getMarket(env){
  const binanceOiPre=summarizeOiHistory(binance.oiHistory||[],"sumOpenInterest","timestamp");
  const okxOiPre=summarizeOiHistory(okx.oiHistory||[],"oiCcy","ts");
  const bybitRequests=[];
- if(!binance.ticker&&!okx.ticker)bybitRequests.push(["ticker","https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT"]);
- if(!binance.candles15m&&!okx.candles15m)bybitRequests.push(["candles15m","https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=220"]);
- if(!binance.candles1h&&!okx.candles1h)bybitRequests.push(["candles1h","https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=60&limit=220"]);
- if(!binanceOiPre.complete&&!okxOiPre.complete)bybitRequests.push(["oiHistory","https://api.bybit.com/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1h&limit=200"]);
- const bybitResults=await Promise.allSettled(bybitRequests.map(([,url])=>getJson(url)));
+ if(!binance.ticker&&!okx.ticker)bybitRequests.push(["ticker","/v5/market/tickers?category=linear&symbol=BTCUSDT"]);
+ if(!binance.candles15m&&!okx.candles15m)bybitRequests.push(["candles15m","/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=220"]);
+ if(!binance.candles1h&&!okx.candles1h)bybitRequests.push(["candles1h","/v5/market/kline?category=linear&symbol=BTCUSDT&interval=60&limit=220"]);
+ if(!binanceOiPre.complete&&!okxOiPre.complete)bybitRequests.push(["oiHistory","/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1h&limit=200"]);
+ const bybitResults=await Promise.allSettled(bybitRequests.map(([,path])=>getBybitJson(path)));
  bybitRequests.forEach(([key],i)=>{
   const result=bybitResults[i];
   if(result.status!=="fulfilled"){diagnostics["bybit"+key[0].toUpperCase()+key.slice(1)]=String(result.reason?.message||result.reason);return;}
-  const payload=result.value;
-  if(Number(payload.retCode)!==0){diagnostics["bybit"+key[0].toUpperCase()+key.slice(1)]="Bybit API "+payload.retCode+": "+payload.retMsg;return;}
-  const rows=payload.result?.list||[];
+  const rows=result.value.list||[];
   if(key==="ticker")bybitTicker=rows[0]||null;
   if(key==="candles15m")bybitCandles15m=rows.slice().reverse();
   if(key==="candles1h")bybitCandles1h=rows.slice().reverse();
@@ -489,11 +498,19 @@ async function getChart(url,env){
   if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed Binance candles");
   return {symbol:"BTCUSDT",market:"Binance USDⓈ-M Futures",interval:label,source:"Binance primary",candles,capturedAt:new Date().toISOString()};
  }catch(e){
-  const rows=await getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar="+bar+"&limit="+limit);
-  if(!rows.length)throw new Error("Binance unavailable ("+e.message+"); OKX returned no candles");
-  const candles=okxRowsToCandles(rows);
-  if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed OKX candles");
-  return {symbol:"BTC-USDT-SWAP",market:"OKX USDT Perpetual Swap",interval:label,source:"OKX fallback; Binance unavailable: "+e.message,candles,capturedAt:new Date().toISOString()};
+  try{
+   const rows=await getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar="+bar+"&limit="+limit);
+   if(!rows.length)throw new Error("OKX returned no candles");
+   const candles=okxRowsToCandles(rows);
+   if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed OKX candles");
+   return {symbol:"BTC-USDT-SWAP",market:"OKX USDT Perpetual Swap",interval:label,source:"OKX fallback; Binance unavailable: "+e.message,candles,capturedAt:new Date().toISOString()};
+  }catch(okxError){
+   const bybitInterval=label==="1h"?"60":label==="4h"?"240":label==="1d"?"D":label==="1m"?"1":label==="5m"?"5":"15";
+   const result=await getBybitJson("/v5/market/kline?category=linear&symbol=BTCUSDT&interval="+bybitInterval+"&limit="+limit);
+   const candles=(result.list||[]).slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
+   if(!candles.length||candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Bybit returned invalid candles");
+   return {symbol:"BTCUSDT",market:"Bybit USDT Perpetual",interval:label,source:"Bybit Indonesia/regional fallback; Binance: "+e.message+"; OKX: "+okxError.message,candles,capturedAt:new Date().toISOString()};
+  }
  }
 }
 
