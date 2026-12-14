@@ -3,9 +3,16 @@ const json = (value,status=200) => new Response(JSON.stringify(value,null,2),{st
 const BINANCE = "https://fapi.binance.com";
 
 async function getJson(url){
-  const response=await fetch(url,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:10}});
-  if(!response.ok) throw new Error("Binance/RSS HTTP "+response.status);
-  return response.json();
+  const response=await fetch(url,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0","accept":"application/json"},cf:{cacheTtl:10}});
+  const raw=await response.text();
+  if(!response.ok) throw new Error("Upstream HTTP "+response.status+" at "+new URL(url).hostname+": "+raw.slice(0,180));
+  try{return JSON.parse(raw);}catch{throw new Error("Invalid JSON from "+new URL(url).hostname+": "+raw.slice(0,180));}
+}
+async function getBinanceJson(path){
+  const hosts=["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"];
+  const errors=[];
+  for(const host of hosts){try{return await getJson(host+path);}catch(error){errors.push(error.message);}}
+  throw new Error("All Binance Futures endpoints failed: "+errors.join(" | "));
 }
 function ema(values,period){
   if(values.length<period) return null;
@@ -212,8 +219,11 @@ async function getChart(url){
  const allowed=["1m","5m","15m","1h","4h","1d"];
  const interval=allowed.includes(url.searchParams.get("interval"))?url.searchParams.get("interval"):"15m";
  const requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
- const rows=await getJson(BINANCE+"/fapi/v1/klines?symbol=BTCUSDT&interval="+interval+"&limit="+limit);
- return {symbol:"BTCUSDT",interval,source:"Binance USDⓈ-M Futures",candles:rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])})),capturedAt:new Date().toISOString()};
+ const rows=await getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval="+interval+"&limit="+limit);
+ if(!Array.isArray(rows)||rows.length===0)throw new Error("Binance Futures returned no candles for "+interval);
+ const candles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
+ if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Binance Futures returned malformed candle data");
+ return {symbol:"BTCUSDT",market:"USDⓈ-M Perpetual",interval,source:"Binance USDⓈ-M Futures",candles,capturedAt:new Date().toISOString()};
 }
 
 export default {async fetch(request,env){
