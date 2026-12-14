@@ -9,21 +9,21 @@ async function getJson(url){
   try{return JSON.parse(raw);}catch{throw new Error("Invalid JSON from "+new URL(url).hostname+": "+raw.slice(0,180));}
 }
 async function getBinanceJson(path,env){
-  const errors=[];
   if(env?.BINANCE_RELAY_URL&&env?.BINANCE_RELAY_TOKEN){
-    try{
-      const base=String(env.BINANCE_RELAY_URL).replace(/\/+$/,"");
-      const response=await fetch(base+"/binance?path="+encodeURIComponent(path),{
-        headers:{"authorization":"Bearer "+env.BINANCE_RELAY_TOKEN,"accept":"application/json"},
-        signal:AbortSignal.timeout(8000)
-      });
-      const raw=await response.text();
-      if(!response.ok)throw new Error("Railway Binance relay HTTP "+response.status+": "+raw.slice(0,160));
-      try{return JSON.parse(raw);}catch{throw new Error("Invalid JSON from Railway Binance relay");}
-    }catch(error){errors.push(error.message);}
+    const base=String(env.BINANCE_RELAY_URL).replace(/\/+$/,"");
+    const response=await fetch(base+"/binance?path="+encodeURIComponent(path),{
+      headers:{"authorization":"Bearer "+env.BINANCE_RELAY_TOKEN,"accept":"application/json"},
+      signal:AbortSignal.timeout(12000)
+    });
+    const raw=await response.text();
+    if(!response.ok)throw new Error("Railway Binance relay HTTP "+response.status+": "+raw.slice(0,500));
+    try{return JSON.parse(raw);}catch{throw new Error("Invalid JSON from Railway Binance relay: "+raw.slice(0,300));}
   }
   const hosts=["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"];
-  for(const host of hosts){try{return await getJson(host+path);}catch(error){errors.push(error.message);}}
+  const errors=[];
+  for(const host of hosts){
+    try{return await getJson(host+path);}catch(error){errors.push(error.message);}
+  }
   throw new Error("All Binance Futures routes failed: "+errors.join(" | "));
 }
 async function getOkxJson(path){
