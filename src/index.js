@@ -8,11 +8,23 @@ async function getJson(url){
   if(!response.ok) throw new Error("Upstream HTTP "+response.status+" at "+new URL(url).hostname+": "+raw.slice(0,180));
   try{return JSON.parse(raw);}catch{throw new Error("Invalid JSON from "+new URL(url).hostname+": "+raw.slice(0,180));}
 }
-async function getBinanceJson(path){
-  const hosts=["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"];
+async function getBinanceJson(path,env){
   const errors=[];
+  if(env?.BINANCE_RELAY_URL&&env?.BINANCE_RELAY_TOKEN){
+    try{
+      const base=String(env.BINANCE_RELAY_URL).replace(/\\/+$/,"");
+      const response=await fetch(base+"/binance?path="+encodeURIComponent(path),{
+        headers:{"authorization":"Bearer "+env.BINANCE_RELAY_TOKEN,"accept":"application/json"},
+        signal:AbortSignal.timeout(8000)
+      });
+      const raw=await response.text();
+      if(!response.ok)throw new Error("Railway Binance relay HTTP "+response.status+": "+raw.slice(0,160));
+      try{return JSON.parse(raw);}catch{throw new Error("Invalid JSON from Railway Binance relay");}
+    }catch(error){errors.push(error.message);}
+  }
+  const hosts=["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"];
   for(const host of hosts){try{return await getJson(host+path);}catch(error){errors.push(error.message);}}
-  throw new Error("All Binance Futures endpoints failed: "+errors.join(" | "));
+  throw new Error("All Binance Futures routes failed: "+errors.join(" | "));
 }
 async function getOkxJson(path){
  const url="https://openapi.okx.com"+path;
@@ -69,8 +81,8 @@ function marketStructure(rows){
  const recent=bars.slice(-20);
  return {timeframe:"15m",method:"5-candle pivot; two bars on each side",recent20High:recent.length?Math.max(...recent.map(x=>x.high)):null,recent20Low:recent.length?Math.min(...recent.map(x=>x.low)):null,swingHighs:highs.slice(-3).reverse(),swingLows:lows.slice(-3).reverse(),barsAvailable:bars.length};
 }
-async function getLivePrice(){
- try{const row=await getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT");const p=Number(row.price);if(!Number.isFinite(p)||p<=0)throw new Error("Invalid Binance ticker");return p;}
+async function getLivePrice(env){
+ try{const row=await getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT",env);const p=Number(row.price);if(!Number.isFinite(p)||p<=0)throw new Error("Invalid Binance ticker");return p;}
  catch(e){const rows=await getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP");const p=Number(rows[0]?.last);if(!Number.isFinite(p)||p<=0)throw new Error("Binance unavailable ("+e.message+"); OKX fallback invalid");return p;}
 }
 function ema(values,period){
@@ -197,9 +209,9 @@ function analyze(market,news){
   if(decision==="WAIT"&&confidence===0)confidence=rule==null?0:35;
   return {engine:"BTC AI Trader decision engine v1.0",generatedAt:new Date().toISOString(),decision,confidence,rule,regime,reason,evidence,counterEvidence,missingData:missing,newsSentiment:dominantNews,newsCounts:sentimentCounts,risk:{mode:"paper-only",liveOrdersEnabled:false,stopLossTakeProfit:"Not configured; no order is created by this analysis endpoint."},disclaimer:"Rule-based explainable baseline, not an autonomous language-model opinion. Signals are not financial advice."};
 }
-async function getMarket(){
+async function getMarket(env){
  try{
-  const [t,f,o,oiHist,c15,c1h]=await Promise.all([getBinanceJson("/fapi/v1/ticker/24hr?symbol=BTCUSDT"),getBinanceJson("/fapi/v1/premiumIndex?symbol=BTCUSDT"),getBinanceJson("/fapi/v1/openInterest?symbol=BTCUSDT"),getBinanceJson("/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25"),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220"),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220")]);
+  const [t,f,o,oiHist,c15,c1h]=await Promise.all([getBinanceJson("/fapi/v1/ticker/24hr?symbol=BTCUSDT",env),getBinanceJson("/fapi/v1/premiumIndex?symbol=BTCUSDT",env),getBinanceJson("/fapi/v1/openInterest?symbol=BTCUSDT",env),getBinanceJson("/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25",env),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220",env),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220",env)]);
   const p=Number(t.lastPrice),op=Number(t.openPrice),fr=Number(f.lastFundingRate);
   const oiPrimary=summarizeOiHistory(oiHist,"sumOpenInterest","timestamp");
   const crossResults=await Promise.allSettled([getOkxJson("/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=100"),getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP")]);
@@ -211,7 +223,7 @@ async function getMarket(){
   const t=tR.status==="fulfilled"?tR.value[0]:null,f=fR.status==="fulfilled"?fR.value[0]:null,o=oR.status==="fulfilled"?oR.value[0]:null,oiRows=oiR.status==="fulfilled"?oiR.value:[],m=mR.status==="fulfilled"?mR.value[0]:null,c15=c15R.status==="fulfilled"?c15R.value:[],c1h=c1hR.status==="fulfilled"?c1hR.value:[];
   const p=Number(t?.last),op=Number(t?.open24h),mp=Number(m?.markPx),fr=Number(f?.fundingRate);
   const oiPrimary=summarizeOiHistory(oiRows,"oiCcy","ts");
-  const crossResults=await Promise.allSettled([getBinanceJson("/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25"),getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT")]);
+  const crossResults=await Promise.allSettled([getBinanceJson("/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25",env),getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT",env)]);
   const binanceOi=crossResults[0].status==="fulfilled"?summarizeOiHistory(crossResults[0].value,"sumOpenInterest","timestamp"):null,binancePrice=crossResults[1].status==="fulfilled"?Number(crossResults[1].value.price):null,oiHistoryReady=oiPrimary.complete;
   return {symbol:"BTC-USDT-SWAP",source:"OKX fallback; Binance primary unavailable: "+e.message,capturedAt:new Date().toISOString(),price:Number.isFinite(p)?p:null,change24hPct:Number.isFinite(p)&&op>0?(p-op)/op*100:null,quoteVolume24h:Number(t?.volCcy24h)||null,markPrice:Number.isFinite(mp)?mp:null,fundingRate:Number.isFinite(fr)?fr:null,openInterestContracts:Number(o?.oi)||null,oiChange24hPct:oiHistoryReady?oiPrimary.change24hPct:null,oiHistory:{...oiPrimary,period:"1h"},crossVenue:{binance:{available:Number.isFinite(binancePrice),price:Number.isFinite(binancePrice)?binancePrice:null,oiHistory:binanceOi||{complete:false,change24hPct:null},error:crossResults[0].status==="rejected"?String(crossResults[0].reason?.message||crossResults[0].reason):null}},marketStructure:marketStructure(okxRowsForIndicators(c15)),indicators15m:indicators(okxRowsForIndicators(c15)),indicators1h:indicators(okxRowsForIndicators(c1h)),availability:{ticker:!!t,premiumIndex:!!f,openInterest:!!o,oiHistory:oiHistoryReady,oiCrossVenue:!!binanceOi?.complete,klines15m:c15.length>0,klines1h:c1h.length>0},note:oiHistoryReady?"OI 24h dihitung dari histori 1 jam dengan rentang dan kesegaran data tervalidasi.":"OKX fallback aktif, tetapi histori OI 24 jam belum lengkap atau sudah basi."};
  }
@@ -233,7 +245,7 @@ async function getTelegramSignals(){
 async function runAiBrain(env){
  const model="gpt-6.2-sol";
  if(!env.OPENAI_API_KEY)throw new Error("OPENAI_API_KEY belum dipasang sebagai Worker Secret di Cloudflare.");
- const [market,news,telegram,mission,settings,paper]=await Promise.all([getMarket(),getNews(),getTelegramSignals(),readAiMission(env),readAiSettings(env),paperState(env)]);
+ const [market,news,telegram,mission,settings,paper]=await Promise.all([getMarket(env),getNews(),getTelegramSignals(),readAiMission(env),readAiSettings(env),paperState(env)]);
  const baseline=analyze(market,news);
  const input={timestamp:new Date().toISOString(),market,news:{...news,headlines:(news.headlines||[]).slice(0,24)},telegram:{...telegram,events:(telegram.events||[]).slice(0,15)},baseline,mission:mission.command||null,paperAccount:{balance:paper.balance,openPosition:paper.position?{side:paper.position.side,entryPrice:paper.position.entry_price,margin:paper.position.margin,leverage:paper.position.leverage}:null},settings:{allowedDirections:settings.allowedDirections,minConfidence:settings.minConfidence,maxLeverage:settings.maxLeverage,riskPerTradePct:settings.riskPerTradePct}};
  const system="You are the primary decision intelligence of BTC AI Trader. Analyze the supplied data independently. Four inputs are 8 Rule, Market Regime Detection, existing Telegram signal notifications, and News; they are evidence, not mandatory entry commands. You may combine, weigh, challenge, or temporarily ignore any input if its data is stale, incomplete, or contradictory. You may choose LONG, SHORT, or WAIT. Never invent market data or facts. Always state a clear rationale, supporting evidence, counter-evidence, missing data, invalidation/failure scenario, and what should be evaluated after closure. A challenge/mission is a target, never a guarantee or command to force a trade. Prefer WAIT when evidence or risk is inadequate. This system is PAPER TRADING ONLY: never imply live orders. Do not exceed maxLeverage from settings. Treat riskPerTradePct as maximum planned loss as a percentage of paper equity, not as margin allocation. If proposing an entry, propose marginPct of current paper balance capped at 10%, leverage within maxLeverage, and a defensible stopLossPrice; explain whether planned loss can be kept within riskPerTradePct. If stop loss or risk cannot be justified, choose WAIT. Return a JSON object only with keys: decision (LONG|SHORT|WAIT), confidence (integer 0-100), reason (string), evidence (string array), counterEvidence (string array), missingData (string array), invalidation (string), suggestedMarginPct (number 0-10), suggestedLeverage (integer), stopLossPrice (number or null), takeProfitPrice (number or null), strategyIdea (string), evaluationPlan (string), missionAssessment (string).";
@@ -272,7 +284,7 @@ async function paperOpen(request,env){
  if(!settings.allowedDirections.includes(side))return json({error:"This direction is disabled in AI Trader settings."},403);
  if(!Number.isInteger(leverage)||leverage>settings.maxLeverage)return json({error:"Leverage exceeds the configured maximum of "+settings.maxLeverage+"x."},400);
  if(!["LONG","SHORT"].includes(side)||!Number.isFinite(margin)||margin<10||!Number.isInteger(leverage)||leverage<1||leverage>20)return json({error:"Invalid side, margin (min 10), or leverage (1-20)."},400);
- const price=await getLivePrice(),account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
+ const price=await getLivePrice(env),account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
  const existing=await env.DB.prepare("SELECT id FROM paper_trades WHERE status='open' LIMIT 1").first();
  if(existing)return json({error:"A paper position is already open."},409);
  if(!account||Number(account.balance)<margin)return json({error:"Insufficient paper balance."},400);
@@ -286,7 +298,7 @@ async function paperOpen(request,env){
 async function paperClose(env){
  const position=await env.DB.prepare("SELECT * FROM paper_trades WHERE status='open' LIMIT 1").first();
  if(!position)return json({error:"No open paper position."},409);
- const exitPrice=await getLivePrice(),direction=position.side==="LONG"?1:-1;
+ const exitPrice=await getLivePrice(env),direction=position.side==="LONG"?1:-1;
  const rawPnl=(exitPrice-Number(position.entry_price))*direction*Number(position.quantity);
  const pnl=Math.max(-Number(position.margin),rawPnl),now=new Date().toISOString();
  const evaluation={outcome:pnl>0?"WIN":pnl<0?"LOSS":"BREAKEVEN",pnl,returnOnMarginPct:pnl/Number(position.margin)*100,holdingSeconds:Math.max(0,Math.round((Date.now()-new Date(position.opened_at).getTime())/1000)),thesis:position.reason||"No rationale recorded",note:rawPnl< -Number(position.margin)?"Paper loss capped at posted margin; liquidation price simulation is not yet modeled.":"Closed manually at current market price.",evaluatedAt:now};
@@ -329,11 +341,11 @@ async function saveAiSettings(request,env){
  await env.DB.prepare("UPDATE ai_settings SET enabled=?,mode=?,allowed_directions=?,min_confidence=?,max_leverage=?,risk_per_trade_pct=?,require_news_confirmation=?,updated_at=? WHERE id=1").bind(enabled,mode,directions.join(","),minConfidence,maxLeverage,risk,news,now).run();
  return json(await readAiSettings(env));
 }
-async function getChart(url){
+async function getChart(url,env){
  const map={"1m":"1m","5m":"5m","15m":"15m","1h":"1H","4h":"4H","1d":"1D"};
  const label=map[url.searchParams.get("interval")]?url.searchParams.get("interval"):"15m",bar=map[label],requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
  try{
-  const rows=await getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval="+bar+"&limit="+limit);
+  const rows=await getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval="+bar+"&limit="+limit,env);
   if(!rows.length)throw new Error("No Binance candles for "+label);
   const candles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
   if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed Binance candles");
@@ -356,7 +368,7 @@ export default {async fetch(request,env,ctx){
       const edgeCache=caches.default;
       const cached=await edgeCache.match(cacheKey);
       if(cached)return cached;
-      const payload=await getChart(url);
+      const payload=await getChart(url,env);
       const response=new Response(JSON.stringify(payload,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"public, max-age=15"}});
       await edgeCache.put(cacheKey,response.clone());
       return response;
@@ -371,10 +383,10 @@ export default {async fetch(request,env,ctx){
     if(url.pathname==="/api/paper/open"&&request.method==="POST")return await paperOpen(request,env);
     if(url.pathname==="/api/paper/close"&&request.method==="POST")return await paperClose(env);
     if(url.pathname==="/api/health")return json({ok:true,service:"BTC AI Trader Worker",runtime:"Cloudflare Workers",mode:"paper-trading-only",timestamp:new Date().toISOString()});
-    if(url.pathname==="/api/market")return json(await getMarket());
+    if(url.pathname==="/api/market")return json(await getMarket(env));
     if(url.pathname==="/api/news")return json(await getNews());
     if(url.pathname==="/api/analysis"){
-      const [market,news,settings,telegram]=await Promise.all([getMarket(),getNews(),readAiSettings(env),getTelegramSignals()]);
+      const [market,news,settings,telegram]=await Promise.all([getMarket(env),getNews(),readAiSettings(env),getTelegramSignals()]);
       const analysis=analyze(market,news);
       analysis.inputs={market,news,telegram};
       if(!settings.enabled||!settings.allowedDirections.includes(analysis.decision)||analysis.confidence<settings.minConfidence){if(analysis.decision!=="WAIT")analysis.counterEvidence.push("Keputusan ditahan oleh konfigurasi AI Trader.");analysis.decision="WAIT";}
