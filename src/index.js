@@ -228,6 +228,22 @@ async function paperClose(env){
 }
 
 
+async function ensureAiMissionTable(env){
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_missions (id INTEGER PRIMARY KEY CHECK(id=1), command TEXT NOT NULL DEFAULT '', updated_at TEXT)").run();
+}
+async function readAiMission(env){
+ await ensureAiMissionTable(env);
+ const row=await env.DB.prepare("SELECT command,updated_at FROM ai_missions WHERE id=1").first();
+ return {command:row?.command??"",updatedAt:row?.updated_at??null,mode:"stored-mandate-only"};
+}
+async function saveAiMission(request,env){
+ const body=await request.json();
+ if(typeof body.command!=="string"||body.command.length>2000)return json({error:"Perintah harus berupa teks maksimal 2.000 karakter."},400);
+ const command=body.command.trim(),now=new Date().toISOString();
+ await ensureAiMissionTable(env);
+ await env.DB.prepare("INSERT INTO ai_missions(id,command,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET command=excluded.command,updated_at=excluded.updated_at").bind(command,now).run();
+ return json({command,updatedAt:now,mode:"stored-mandate-only"});
+}
 async function readAiSettings(env){
  const row=await env.DB.prepare("SELECT enabled,mode,allowed_directions,min_confidence,max_leverage,risk_per_trade_pct,require_news_confirmation,updated_at FROM ai_settings WHERE id=1").first();
  return {enabled:Boolean(row?.enabled??1),mode:row?.mode??"assisted",allowedDirections:(row?.allowed_directions??"LONG,SHORT").split(","),minConfidence:Number(row?.min_confidence??70),maxLeverage:Number(row?.max_leverage??3),riskPerTradePct:Number(row?.risk_per_trade_pct??1),requireNewsConfirmation:Boolean(row?.require_news_confirmation??1),updatedAt:row?.updated_at??null};
@@ -276,6 +292,8 @@ export default {async fetch(request,env,ctx){
       await edgeCache.put(cacheKey,response.clone());
       return response;
     }
+    if(url.pathname==="/api/ai/mission"&&request.method==="GET")return json(await readAiMission(env));
+    if(url.pathname==="/api/ai/mission"&&request.method==="POST")return await saveAiMission(request,env);
     if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
     if(url.pathname==="/api/ai/settings"&&request.method==="POST")return await saveAiSettings(request,env);
     if(url.pathname==="/api/journal"&&request.method==="GET")return json(await paperState(env));
