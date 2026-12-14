@@ -51,3 +51,14 @@
 .core-status-grid span{font-size:11px;line-height:1.4}
 .status-built{color:#27c997}.status-pending{color:#e5b85c}
 @media(max-width:650px){.core-input-grid,.core-cycle,.core-status-grid{grid-template-columns:1fr}.core-input-grid article{min-height:0}}
+
+/* AI special mission command */
+.ai-mission-panel{margin-bottom:16px;border-color:#45617f}
+.ai-mission-panel>p{color:#b7c4d7;line-height:1.6}
+.ai-mission-panel>label{display:block;margin:14px 0 7px;font-size:12px;color:#dce8f8}
+.ai-mission-panel textarea{display:block;width:100%;resize:vertical;background:#0b1422;color:#edf3ff;border:1px solid #34465e;border-radius:10px;padding:13px;font:inherit;font-size:13px;line-height:1.5;box-sizing:border-box}
+.mission-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.mission-actions small{color:#27c997;font-size:11px}
+.mission-actions button{background:#28527a;border-color:#477da9;color:#fff;font-weight:700}
+.mission-note{margin-top:13px;padding:12px;background:#0b1422;border:1px solid #29374b;border-radius:9px;color:#aebbd0;font-size:11px;line-height:1.6}
+.mission-note b{color:#e4edf9}
