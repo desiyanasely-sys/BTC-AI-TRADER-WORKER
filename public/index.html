@@ -4,7 +4,6 @@
 <header class="topbar"><a class="brand" href="#chart">₿ BTC AI TRADER</a><div class="top-status"><i></i> PAPER TRADING MODE</div></header>
 <nav class="main-nav" aria-label="Main navigation">
  <button class="nav-btn active" data-page="chart">Live Chart</button>
- <button class="nav-btn" data-page="rules">RULE</button>
  <button class="nav-btn" data-page="journal">Jurnal</button>
  <button class="nav-btn" data-page="settings">AI Trader</button>
  <button class="nav-btn" data-page="core">AI CORE</button>
@@ -27,39 +26,11 @@
   <div class="chart-foot"><span id="chartSource">Source: Binance USDⓈ-M Futures</span><span id="chartUpdated">Waiting for data</span></div>
  </article>
  <section class="lower-grid">
-  <article class="panel"><div class="panel-heading"><h2>AI Market Assessment</h2><span class="tag">GPT ANALYSIS</span></div><div class="settings-actions"><button id="runAiBrain" type="button">Run AI Brain</button><span id="aiBrainStatus" role="status">AI belum dijalankan.</span></div><small class="muted">Setiap klik mengirim snapshot pasar ke GPT melalui OpenAI API. Penggunaan API dapat dikenakan biaya. Analisis berjalan hanya saat diminta; tidak ada inferensi otomatis di latar belakang.</small><div id="aiBrainResult" class="mission-note">GPT Sol menilai data pasar dan berita secara mandiri. 8 Rule hanya referensi opsional, bukan syarat entry.</div><div class="panel-heading"><h3>Market Baseline · 8 Rule Engine</h3><span class="tag">RULE-BASED</span></div><div class="signal-line"><strong id="decision">WAIT</strong><span id="confidence">Baseline confidence —</span></div><p id="reason">Menunggu analisis pasar…</p><div class="mini-grid"><div><small>ACTIVE RULE</small><b id="rule">—</b></div><div><small>NEWS BIAS</small><b id="newsBias">—</b></div></div></article>
+  <article class="panel"><div class="panel-heading"><h2>GPT Sol · Independent Assessment</h2><span class="tag">GPT ANALYSIS</span></div><div class="settings-actions"><button id="runAiBrain" type="button">Run AI Brain</button><span id="aiBrainStatus" role="status">AI belum dijalankan.</span></div><small class="muted">GPT Sol mengevaluasi data pasar mentah dan mengembangkan strategi secara mandiri. Tidak ada formula strategi lama yang wajib diikuti.</small><div id="aiBrainResult" class="mission-note">Menunggu evaluasi independen GPT Sol.</div></article>
   <article class="panel"><h2>Market Data Status</h2><p>Worker <b id="worker">Checking</b></p><p>Market feed <b id="feed">Checking</b></p><p id="note" class="muted">Binance public futures data</p><p class="muted">Live exchange orders are disabled.</p></article>
  </section>
 </section>
 
-<section class="page" id="page-rules">
- <div class="page-heading"><div><small>AI DECISION ENGINE KNOWLEDGE BASE</small><h1>RULE CENTER</h1><p>Referensi strategi dan informasi pasar yang tersedia bagi AI Trader.</p></div><span class="tag">DECISION INPUTS</span></div>
- <nav class="rule-tabs" aria-label="Rule pages">
-  <button class="rule-tab active" data-rule-tab="eight">8 Rule</button>
-  <button class="rule-tab" data-rule-tab="news">News</button>
- </nav>
- <section class="rule-panel active" id="rule-eight">
-  <div class="panel"><div class="panel-heading"><h2>8 Rule Framework</h2><span class="tag">24H DATA</span></div><p>Formula membaca arah perubahan harga 24 jam, arah perubahan Open Interest 24 jam, dan tanda Funding Rate. Chart timeframe lebih kecil hanya menjadi konfirmasi teknikal, bukan pengganti formula.</p>
-   <div class="table-wrap"><table><thead><tr><th>Rule</th><th>Price 24H</th><th>OI 24H</th><th>Funding</th><th>Interpretasi dasar</th></tr></thead><tbody>
-    <tr><td>1</td><td>Naik</td><td>Naik</td><td>Positif</td><td class="bullish">Setup utama LONG</td></tr>
-    <tr><td>2</td><td>Naik</td><td>Naik</td><td>Negatif</td><td>Potensi koreksi sehat / pullback pertama LONG</td></tr>
-    <tr><td>3</td><td>Naik</td><td>Turun</td><td>Positif</td><td>Hindari mengejar LONG</td></tr>
-    <tr><td>4</td><td>Naik</td><td>Turun</td><td>Negatif</td><td>Relief move / short covering perlu diamati</td></tr>
-    <tr><td>5</td><td>Turun</td><td>Turun</td><td>Negatif</td><td>Penurunan dengan posisi keluar / long liquidation</td></tr>
-    <tr><td>6</td><td>Turun</td><td>Turun</td><td>Positif</td><td>Penurunan dengan potensi perubahan tekanan posisi</td></tr>
-    <tr><td>7</td><td>Turun</td><td>Naik</td><td>Negatif</td><td>SHORT pada rebound pertama setelah Rule 8, sesuai struktur siklus</td></tr>
-    <tr><td>8</td><td>Turun</td><td>Naik</td><td>Positif</td><td class="bearish">Setup utama SHORT</td></tr>
-   </tbody></table></div>
-   <div class="rule-notes"><h3>Aturan siklus</h3><ul><li><b>LONG:</b> Rule 2 dapat menjadi pullback pertama. Jika peluang pertama sudah diambil dan harga gagal menembus high sebelumnya lalu kembali ke Rule 2, perlakukan sebagai peringatan. Jangan mengulang LONG kecuali high sebelumnya ditembus.</li><li><b>SHORT:</b> Rule 8 menandai setup SHORT pada pembentukan low baru. Setelah rebound pertama berubah ke Rule 7, cari konfirmasi SHORT. Jika low sebelumnya gagal ditembus setelah peluang pertama, jangan memaksakan SHORT sebelum low itu ditembus kembali.</li><li>Rule yang berpindah atau melompat tetap dicatat sebagai jejak kondisi pasar, bukan dipaksa mengikuti urutan tertentu.</li></ul></div>
-  </div>
- </section>
- <section class="rule-panel" id="rule-news">
-  <div class="panel"><div class="panel-heading"><h2>News Intelligence</h2><button class="subtle-btn" id="refreshNews" type="button">Refresh News</button></div><p>Headline dari sumber berita yang tersedia akan diklasifikasikan sebagai Bullish, Bearish, atau Neutral. Sentimen headline adalah filter konteks dan bukan pengganti pembacaan isi berita.</p>
-   <div class="news-summary"><span>Market bias</span><strong id="newsOverall">Loading…</strong><small id="newsMeta">Mengambil feed berita…</small></div>
-   <div id="newsList" class="news-list"><p class="muted">Memuat berita…</p></div>
-  </div>
- </section>
-</section>
 <section class="page" id="page-journal">
  <div class="page-heading"><div><small>PERFORMANCE & HISTORY</small><h1>Trade Journal</h1><p>Semua transaksi simulasi tersimpan di Cloudflare D1.</p></div><span class="tag">PAPER ACCOUNT</span></div>
  <section class="journal-summary">
@@ -88,16 +59,14 @@
    <label class="setting-toggle"><span><b>Require news confirmation</b><small>Gunakan sentimen berita sebagai filter tambahan.</small></span><input id="requireNews" type="checkbox" checked></label>
    <div class="settings-actions"><button id="saveSettings" type="button">Save AI Settings</button><span id="saveMessage" role="status"></span></div>
   </article>
-  <aside class="panel"><h2>AI Engine Notes</h2><ul class="notes-list"><li>AI mengevaluasi data pasar yang tersedia secara mandiri; 8 Rule hanya referensi opsional.</li><li>AI dapat memberi WAIT ketika data penting belum tersedia.</li><li>Pengaturan ini membatasi sinyal. Pengaturan ini belum mengizinkan order sungguhan.</li><li>Mode Autonomous Paper belum menjalankan transaksi otomatis sampai risk engine dan scheduler selesai dibangun.</li></ul><div class="safety-note"><b>Execution safety</b><p>Live trading: OFF</p><p>Exchange API keys: Not connected</p><p>Paper account: Cloudflare D1</p></div></aside>
+  <aside class="panel"><h2>AI Engine Notes</h2><ul class="notes-list"><li>AI mengembangkan dan mengevaluasi strategi secara mandiri dari bukti pasar mentah.</li><li>AI dapat memberi WAIT ketika data penting belum tersedia.</li><li>Pengaturan ini membatasi sinyal. Pengaturan ini belum mengizinkan order sungguhan.</li><li>Mode Autonomous Paper belum menjalankan transaksi otomatis sampai risk engine dan scheduler selesai dibangun.</li></ul><div class="safety-note"><b>Execution safety</b><p>Live trading: OFF</p><p>Exchange API keys: Not connected</p><p>Paper account: Cloudflare D1</p></div></aside>
  </div>
 </section>
 <section class="page" id="page-core">
  <div class="page-heading"><div><small>FOUNDATION · OPERATING CONSTITUTION</small><h1>AI CORE</h1><p>Prinsip dasar, kewajiban, dan siklus kerja BTC AI Trader. Ini adalah pedoman utama pengembangan sistem.</p></div><span class="tag">CORE PRINCIPLES v1.0</span></div>
- <article class="panel core-statement"><small>PRINSIP UTAMA</small><h2>AI menentukan strategi berdasarkan bukti pasar.</h2><p>BTC AI Trader menyediakan data harga, struktur pasar, indikator, 8 Rule sebagai referensi opsional, dan News. GPT Sol bebas menguji, mengubah, mengabaikan, atau mengembangkan strategi sendiri. Tidak ada rule tunggal yang wajib menjadi syarat entry. Integrasi notifikasi Telegram ke website ini dinonaktifkan; bot Telegram terpisah tidak diubah.</p></article>
+ <article class="panel core-statement"><small>PRINSIP UTAMA</small><h2>AI menentukan strategi berdasarkan bukti pasar.</h2><p>BTC AI Trader menyediakan data harga, struktur pasar, indikator, data pasar mentah. GPT Sol bebas menguji, mengubah, atau mengganti strategi sendiri. Tidak ada rule tunggal yang wajib menjadi syarat entry. Integrasi notifikasi Telegram ke website ini dinonaktifkan; bot Telegram terpisah tidak diubah.</p></article>
  <section class="core-input-grid">
-  <article class="panel"><span class="core-number">01</span><h2>8 Rule</h2><p>Kerangka klasifikasi dari arah harga 24 jam, arah Open Interest 24 jam, dan tanda Funding Rate. Riwayat perpindahan rule tetap disimpan.</p></article>
-<article class="panel"><span class="core-number">04</span><h2>News</h2><p>Berita dan sentimennya menjadi konteks tambahan. AI perlu mempertimbangkan relevansi, waktu, kualitas, dan kemungkinan berita bertentangan.</p></article>
- </section>
+   </section>
  <article class="panel"><div class="panel-heading"><h2>Kewajiban AI</h2><span class="tag">MANDATORY</span></div>
   <div class="core-duty"><b>1 · Alasan setiap entry</b><p>Setiap posisi harus memiliki catatan keputusan: waktu, arah, harga, kondisi data yang digunakan, bukti pendukung, bukti yang bertentangan, data yang hilang, alasan entry, dan versi strategi.</p></div>
   <div class="core-duty"><b>2 · Evaluasi setiap keputusan</b><p>Setelah posisi ditutup, bandingkan tesis awal dengan hasil aktual. Ukur PnL bersih, win/loss, drawdown, risiko, serta apakah alasan awal terbukti atau gagal.</p></div>
