@@ -292,11 +292,13 @@ export default {async fetch(request,env,ctx){
       analysis.settingsApplied={enabled:settings.enabled,mode:settings.mode,minConfidence:settings.minConfidence,allowedDirections:settings.allowedDirections};
       return json({market,analysis,settings});
     }
-    if(url.pathname==="/api/telegram/status"&&request.method==="GET")return json({configured:!!(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID),botTokenConfigured:!!env.TELEGRAM_BOT_TOKEN,chatIdConfigured:!!env.TELEGRAM_CHAT_ID});
-    if(url.pathname==="/api/telegram/test"&&request.method==="POST"){
-      if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"Telegram secrets not configured"},400);
-      const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text:"BTC AI Trader Worker: test notification berhasil."})});
-      const result=await response.json();return json({ok:response.ok&&result.ok,telegram:result},response.ok?200:502);
+    if(url.pathname==="/api/telegram/signals"&&request.method==="GET"){
+      const feedUrl="https://raw.githubusercontent.com/desiyanjuys-sys/BTC-Market-Intelligence/mvp/btc-trading-intelligence-v1/web/bot-events.json";
+      const feedResponse=await fetch(feedUrl,{headers:{"accept":"application/json","user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:15}});
+      if(!feedResponse.ok)return json({connected:false,error:"Telegram bot archive unavailable",httpStatus:feedResponse.status,events:[]},502);
+      const feed=await feedResponse.json();
+      const events=Array.isArray(feed.events)?feed.events:[];
+      return json({connected:true,source:"BTC Intelligence Trade · existing Telegram signal bot",count:events.length,events,updatedAt:new Date().toISOString(),usage:"Analysis input only; not an automatic entry instruction."});
     }
     return env.ASSETS.fetch(request);
   }catch(error){return json({error:"Worker request failed",detail:error.message},500);}
