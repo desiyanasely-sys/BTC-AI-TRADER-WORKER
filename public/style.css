@@ -62,3 +62,9 @@
 .mission-actions button{background:#28527a;border-color:#477da9;color:#fff;font-weight:700}
 .mission-note{margin-top:13px;padding:12px;background:#0b1422;border:1px solid #29374b;border-radius:9px;color:#aebbd0;font-size:11px;line-height:1.6}
 .mission-note b{color:#e4edf9}
+
+.learning-summary{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+#page-learning .panel{margin-top:18px}
+#page-learning .table-wrap{overflow-x:auto}
+#page-learning table{min-width:720px}
+#page-learning td{vertical-align:top;max-width:360px;white-space:normal;overflow-wrap:anywhere}
