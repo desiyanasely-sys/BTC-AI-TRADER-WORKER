@@ -412,36 +412,23 @@ async function saveAiSettings(request,env){
  return json(await readAiSettings(env));
 }
 async function getChart(url,env){
- const map={"1m":"1m","5m":"5m","15m":"15m","1h":"1H","4h":"4H","1d":"1D"};
- const label=map[url.searchParams.get("interval")]?url.searchParams.get("interval"):"15m",bar=map[label],requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
+ const map={"1m":"1","5m":"5","15m":"15","1h":"60","4h":"240","1d":"D"};
+ const label=map[url.searchParams.get("interval")]?url.searchParams.get("interval"):"15m",interval=map[label],requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
+ const errors=[];
  try{
-  const rows=await getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval="+bar+"&limit="+limit,env);
-  if(!rows.length)throw new Error("No Binance candles for "+label);
-  const candles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
-  if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed Binance candles");
-  return {symbol:"BTCUSDT",market:"Binance USDⓈ-M Futures",interval:label,source:"Binance primary",candles,capturedAt:new Date().toISOString()};
- }catch(e){
-  try{
-   const rows=await getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar="+bar+"&limit="+limit);
-   if(!rows.length)throw new Error("OKX returned no candles");
-   const candles=okxRowsToCandles(rows);
-   if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed OKX candles");
-   return {symbol:"BTC-USDT-SWAP",market:"OKX USDT Perpetual Swap",interval:label,source:"OKX fallback; Binance unavailable: "+e.message,candles,capturedAt:new Date().toISOString()};
-  }catch(okxError){
-   const bybitInterval=label==="1h"?"60":label==="4h"?"240":label==="1d"?"D":label==="1m"?"1":label==="5m"?"5":"15";
-   try{
-    const result=await getBybitJson("/v5/market/kline?category=linear&symbol=BTCUSDT&interval="+bybitInterval+"&limit="+limit);
-    const candles=(result.list||[]).slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
-    if(!candles.length||candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Bybit returned invalid candles");
-    return {symbol:"BTCUSDT",market:"Bybit USDT Perpetual",interval:label,source:"Bybit Indonesia/regional fallback; Binance: "+e.message+"; OKX: "+okxError.message,candles,capturedAt:new Date().toISOString()};
-   }catch(bybitError){
-    const spot=await getJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+(label==="1d"?"1d":label)+"&limit="+limit);
-    const candles=spot.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
-    if(!candles.length||candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Binance Spot returned invalid candles");
-    return {symbol:"BTCUSDT",market:"Binance Spot reference",interval:label,source:"Binance Spot fallback; futures feeds unavailable. Bybit: "+bybitError.message,candles,capturedAt:new Date().toISOString()};
-   }
-  }
- }
+  const result=await getBybitJson("/v5/market/kline?category=linear&symbol=BTCUSDT&interval="+interval+"&limit="+limit);
+  const candles=(result.list||[]).slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
+  if(!candles.length||candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Bybit returned invalid candles");
+  return {symbol:"BTCUSDT",market:"Bybit USDT Perpetual",interval:label,source:"Bybit Indonesia/regional primary",candles,capturedAt:new Date().toISOString()};
+ }catch(e){errors.push("Bybit: "+e.message);}
+ try{
+  const bar=label==="1d"?"1D":label==="4h"?"4H":label==="1h"?"1H":label;
+  const rows=await getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar="+bar+"&limit="+limit);
+  const candles=okxRowsToCandles(rows);
+  if(!candles.length||candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("OKX returned invalid candles");
+  return {symbol:"BTC-USDT-SWAP",market:"OKX USDT Perpetual",interval:label,source:"OKX fallback · "+errors.join("; "),candles,capturedAt:new Date().toISOString()};
+ }catch(e){errors.push("OKX: "+e.message);}
+ throw new Error("Data candle Futures tidak tersedia. "+errors.join(" | "));
 }
 
 
