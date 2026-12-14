@@ -293,7 +293,7 @@ export default {async fetch(request,env,ctx){
       return json({market,analysis,settings});
     }
     if(url.pathname==="/api/telegram/signals"&&request.method==="GET"){
-      const feedUrl="https://raw.githubusercontent.com/desiyanjuys-sys/BTC-Market-Intelligence/mvp/btc-trading-intelligence-v1/web/bot-events.json";
+      const feedUrl="https://raw.githubusercontent.com/desiyanasely-sys/BTC-Market-Intelligence/mvp/btc-trading-intelligence-v1/web/bot-events.json";
       const feedResponse=await fetch(feedUrl,{headers:{"accept":"application/json","user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:15}});
       if(!feedResponse.ok)return json({connected:false,error:"Telegram bot archive unavailable",httpStatus:feedResponse.status,events:[]},502);
       const feed=await feedResponse.json();
