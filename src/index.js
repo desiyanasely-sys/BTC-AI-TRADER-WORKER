@@ -14,10 +14,21 @@ async function getBinanceJson(path){
   for(const host of hosts){try{return await getJson(host+path);}catch(error){errors.push(error.message);}}
   throw new Error("All Binance Futures endpoints failed: "+errors.join(" | "));
 }
-async function getBybitJson(path){const data=await getJson("https://api.bybit.com"+path);if(data.retCode!==0)throw new Error("Bybit API "+data.retCode+": "+data.retMsg);return data.result;}
-function bybitRowsToCandles(rows){return rows.slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));}
-function bybitRowsForIndicators(rows){return rows.slice().reverse().map(x=>[x[0],x[1],x[2],x[3],x[4],x[5]]);}
-async function getLivePrice(){const ticker=await getBybitJson("/v5/market/tickers?category=linear&symbol=BTCUSDT");const price=Number(ticker.list?.[0]?.lastPrice);if(!Number.isFinite(price)||price<=0)throw new Error("Bybit Futures ticker did not return a valid BTCUSDT price");return price;}
+async function getOkxJson(path){
+ const data=await getJson("https://www.okx.com"+path);
+ if(data.code!=="0")throw new Error("OKX API "+data.code+": "+data.msg);
+ return data.data||[];
+}
+function okxRowsToCandles(rows){
+ return rows.slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
+}
+function okxRowsForIndicators(rows){return rows.slice().reverse();}
+async function getLivePrice(){
+ const rows=await getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP");
+ const price=Number(rows[0]?.last);
+ if(!Number.isFinite(price)||price<=0)throw new Error("OKX SWAP ticker did not return a valid BTC-USDT-SWAP price");
+ return price;
+}
 function ema(values,period){
   if(values.length<period) return null;
   const k=2/(period+1);
@@ -143,11 +154,22 @@ function analyze(market,news){
   return {engine:"BTC AI Trader decision engine v1.0",generatedAt:new Date().toISOString(),decision,confidence,rule,regime,reason,evidence,counterEvidence,missingData:missing,newsSentiment:dominantNews,newsCounts:sentimentCounts,risk:{mode:"paper-only",liveOrdersEnabled:false,stopLossTakeProfit:"Not configured; no order is created by this analysis endpoint."},disclaimer:"Rule-based explainable baseline, not an autonomous language-model opinion. Signals are not financial advice."};
 }
 async function getMarket(){
- const [t,f,oi,k15,k1h]=await Promise.allSettled([getBybitJson("/v5/market/tickers?category=linear&symbol=BTCUSDT"),getBybitJson("/v5/market/funding/history?category=linear&symbol=BTCUSDT&limit=1"),getBybitJson("/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1d&limit=2"),getBybitJson("/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=220"),getBybitJson("/v5/market/kline?category=linear&symbol=BTCUSDT&interval=60&limit=220")]);
- const ticker=t.status==="fulfilled"?t.value.list?.[0]:null,funding=f.status==="fulfilled"?f.value.list?.[0]:null,oiRows=oi.status==="fulfilled"?(oi.value.list||[]):[],rows15=k15.status==="fulfilled"?(k15.value.list||[]):[],rows1h=k1h.status==="fulfilled"?(k1h.value.list||[]):[];
- let oiChange24hPct=null;if(oiRows.length>=2){const z=oiRows.slice().sort((x,y)=>Number(x.timestamp)-Number(y.timestamp)),p=Number(z[0].openInterest),n=Number(z.at(-1).openInterest);if(p>0&&Number.isFinite(n))oiChange24hPct=(n-p)/p*100;}
- const price=Number(ticker?.lastPrice),mark=Number(ticker?.markPrice),change=Number(ticker?.price24hPcnt),fund=Number(funding?.fundingRate??ticker?.fundingRate);
- return {symbol:"BTCUSDT",source:"Bybit USDT Linear Perpetual public API",capturedAt:new Date().toISOString(),price:Number.isFinite(price)?price:null,change24hPct:Number.isFinite(change)?change*100:null,quoteVolume24h:Number(ticker?.turnover24h)||null,markPrice:Number.isFinite(mark)?mark:null,fundingRate:Number.isFinite(fund)?fund:null,openInterestContracts:Number(ticker?.openInterest)||null,oiChange24hPct,indicators15m:indicators(bybitRowsForIndicators(rows15)),indicators1h:indicators(bybitRowsForIndicators(rows1h)),availability:{ticker:!!ticker,funding:Number.isFinite(fund),openInterest:!!ticker,oiHistory:oiRows.length>=2,klines15m:rows15.length>0,klines1h:rows1h.length>0},note:"BTCUSDT USDT-linear perpetual. OI 24h direction uses two daily historical observations; unavailable history is not guessed."};
+ const [tickerR,fundingR,oiR,markR,k15R,k1hR]=await Promise.allSettled([
+  getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP"),
+  getOkxJson("/api/v5/public/funding-rate?instId=BTC-USDT-SWAP"),
+  getOkxJson("/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP"),
+  getOkxJson("/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP"),
+  getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220"),
+  getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220")
+ ]);
+ const ticker=tickerR.status==="fulfilled"?tickerR.value[0]:null;
+ const funding=fundingR.status==="fulfilled"?fundingR.value[0]:null;
+ const oi=oiR.status==="fulfilled"?oiR.value[0]:null;
+ const mark=markR.status==="fulfilled"?markR.value[0]:null;
+ const rows15=k15R.status==="fulfilled"?k15R.value:[],rows1h=k1hR.status==="fulfilled"?k1hR.value:[];
+ const last=Number(ticker?.last),open=Number(ticker?.open24h),markPrice=Number(mark?.markPx);
+ const fundingRate=Number(funding?.fundingRate);
+ return {symbol:"BTC-USDT-SWAP",source:"OKX USDT-margined perpetual public API",capturedAt:new Date().toISOString(),price:Number.isFinite(last)?last:null,change24hPct:Number.isFinite(last)&&Number.isFinite(open)&&open>0?(last-open)/open*100:null,quoteVolume24h:Number(ticker?.volCcy24h)||null,markPrice:Number.isFinite(markPrice)?markPrice:null,fundingRate:Number.isFinite(fundingRate)?fundingRate:null,openInterestContracts:Number(oi?.oi)||null,oiChange24hPct:null,indicators15m:indicators(okxRowsForIndicators(rows15)),indicators1h:indicators(okxRowsForIndicators(rows1h)),availability:{ticker:!!ticker,premiumIndex:!!funding,openInterest:!!oi,oiHistory:false,klines15m:rows15.length>0,klines1h:rows1h.length>0},note:"Market data uses OKX BTC-USDT-SWAP perpetual. OI 24h change is not available from the current endpoint and is left blank rather than estimated."};
 }
 
 async function paperState(env){
@@ -208,12 +230,14 @@ async function saveAiSettings(request,env){
  return json(await readAiSettings(env));
 }
 async function getChart(url){
- const map={"1m":"1","5m":"5","15m":"15","1h":"60","4h":"240","1d":"D"},label=map[url.searchParams.get("interval")]?url.searchParams.get("interval"):"15m",interval=map[label];
+ const map={"1m":"1m","5m":"5m","15m":"15m","1h":"1H","4h":"4H","1d":"1D"};
+ const label=map[url.searchParams.get("interval")]?url.searchParams.get("interval"):"15m",bar=map[label];
  const requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
- const result=await getBybitJson("/v5/market/kline?category=linear&symbol=BTCUSDT&interval="+interval+"&limit="+limit),rows=result.list||[];
- if(!rows.length)throw new Error("Bybit Futures returned no BTCUSDT candles for "+label);
- const candles=bybitRowsToCandles(rows);if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Bybit Futures returned malformed candle data");
- return {symbol:"BTCUSDT",market:"USDT Linear Perpetual",interval:label,source:"Bybit USDT Linear Perpetual",candles,capturedAt:new Date().toISOString()};
+ const rows=await getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar="+bar+"&limit="+limit);
+ if(!rows.length)throw new Error("OKX returned no BTC-USDT-SWAP candles for "+label);
+ const candles=okxRowsToCandles(rows);
+ if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("OKX returned malformed candle data");
+ return {symbol:"BTC-USDT-SWAP",market:"OKX USDT Perpetual Swap",interval:label,source:"OKX public market API",candles,capturedAt:new Date().toISOString()};
 }
 
 export default {async fetch(request,env){
