@@ -59,14 +59,14 @@
    <div class="live-regime"><small>REGIME TERBACA SAAT INI</small><strong id="liveRegime">Menunggu data analisis…</strong><p id="regimeReason">—</p><small id="regimeUpdated">—</small></div>
   </div>
  </section>
- <section class="rule-panel" id="rule-telegram">
-  <div class="panel"><div class="panel-heading"><h2>Telegram Notifications</h2><span class="tag" id="telegramStatus">CHECKING</span></div><p>Telegram menjadi jalur notifikasi sinyal dan peristiwa penting dari AI Trader. Halaman ini hanya memeriksa konfigurasi dan mengirim pesan uji, tidak mengubah aturan bot.</p>
-   <div class="telegram-status"><div><small>BOT CONFIGURATION</small><strong id="telegramConfigured">Memeriksa konfigurasi…</strong></div><div><small>TEST DELIVERY</small><strong id="telegramLastTest">Belum diuji</strong></div></div>
-   <div class="settings-actions"><button id="telegramTest" type="button">Kirim Test Notification</button><span id="telegramMessage" role="status"></span></div>
-   <p class="muted">Pesan uji dikirim ke chat Telegram yang sudah dikonfigurasi sebagai secret di Cloudflare Worker.</p>
+  <section class="rule-panel" id="rule-telegram">
+  <div class="panel"><div class="panel-heading"><h2>Telegram Signal Feed</h2><span class="tag" id="telegramStatus">CONNECTING</span></div><p>Sinyal dari bot Telegram BTC Intelligence Trade diterima sebagai bahan analisis tambahan AI. Sinyal ini bukan perintah entry otomatis dan tidak mengubah aturan bot sumber.</p>
+   <div class="telegram-status"><div><small>BOT CONNECTION</small><strong id="telegramConfigured">Memeriksa arsip sinyal…</strong></div><div><small>ARCHIVED SIGNALS</small><strong id="telegramCount">—</strong></div></div>
+   <div class="settings-actions"><button id="refreshTelegram" class="subtle-btn" type="button">Refresh Signals</button><span id="telegramMessage" role="status"></span></div>
+   <div id="telegramSignalList" class="news-list"><p class="muted">Memuat riwayat sinyal Telegram…</p></div>
   </div>
  </section>
- <section class="rule-panel" id="rule-news">
+<section class="rule-panel" id="rule-news">
   <div class="panel"><div class="panel-heading"><h2>News Intelligence</h2><button class="subtle-btn" id="refreshNews" type="button">Refresh News</button></div><p>Headline dari sumber berita yang tersedia akan diklasifikasikan sebagai Bullish, Bearish, atau Neutral. Sentimen headline adalah filter konteks dan bukan pengganti pembacaan isi berita.</p>
    <div class="news-summary"><span>Market bias</span><strong id="newsOverall">Loading…</strong><small id="newsMeta">Mengambil feed berita…</small></div>
    <div id="newsList" class="news-list"><p class="muted">Memuat berita…</p></div>
