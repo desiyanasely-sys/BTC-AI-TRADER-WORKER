@@ -22,9 +22,15 @@ async function getBinanceJson(path,env){
   const hosts=["https://fapi.binance.com","https://fapi1.binance.com","https://fapi2.binance.com","https://fapi3.binance.com"];
   const errors=[];
   for(const host of hosts){
-    try{return await getJson(host+path);}catch(error){errors.push(error.message);}
+    try{return await getJson(host+path);}catch(error){
+      errors.push(error.message);
+      // A 403 is an access-policy block, not a transient host failure.
+      // Retrying every Binance alias wastes the Worker subrequest budget;
+      // move directly to the existing OKX/Bybit fallbacks.
+      if(String(error.message||error).includes("HTTP 403"))break;
+    }
   }
-  throw new Error("All Binance Futures routes failed: "+errors.join(" | "));
+  throw new Error("Binance Futures unavailable without exhausting host retries: "+errors.join(" | "));
 }
 async function getOkxJson(path){
  const url="https://openapi.okx.com"+path;
