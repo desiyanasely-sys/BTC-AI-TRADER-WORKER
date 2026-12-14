@@ -15,7 +15,7 @@ async function getBinanceJson(path){
   throw new Error("All Binance Futures endpoints failed: "+errors.join(" | "));
 }
 async function getOkxJson(path){
- const data=await getJson("https://www.okx.com"+path);
+ const data=await getJson("https://openapi.okx.com"+path);
  if(data.code!=="0")throw new Error("OKX API "+data.code+": "+data.msg);
  return data.data||[];
 }
