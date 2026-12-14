@@ -48,12 +48,17 @@ function okxRowsToCandles(rows){
 function okxRowsForIndicators(rows){return rows.slice().reverse();}
 function summarizeOiHistory(rows,valueKey,timestampKey){
  const valid=(Array.isArray(rows)?rows:[]).filter(row=>Number.isFinite(Number(row?.[valueKey]))&&Number(row[valueKey])>0&&Number.isFinite(Number(row?.[timestampKey]))).sort((a,b)=>Number(a[timestampKey])-Number(b[timestampKey]));
- const first=valid[0],last=valid.at(-1),firstValue=first?Number(first[valueKey]):null,lastValue=last?Number(last[valueKey]):null;
+ const first=valid[0],last=valid.at(-1),lastValue=last?Number(last[valueKey]):null;
  const firstAt=first?Number(first[timestampKey]):null,lastAt=last?Number(last[timestampKey]):null;
  const spanHours=firstAt!=null&&lastAt!=null?(lastAt-firstAt)/3600000:null,ageHours=lastAt!=null?(Date.now()-lastAt)/3600000:null;
- const change24hPct=firstValue>0&&lastValue!=null?(lastValue-firstValue)/firstValue*100:null;
- const complete=valid.length>=20&&spanHours>=23&&ageHours>=0&&ageHours<=2&&change24hPct!=null;
- return {points:valid.length,first:firstValue,last:lastValue,firstAt:firstAt?new Date(firstAt).toISOString():null,lastAt:lastAt?new Date(lastAt).toISOString():null,spanHours:spanHours==null?null:Number(spanHours.toFixed(2)),ageHours:ageHours==null?null:Number(ageHours.toFixed(2)),change24hPct:complete?change24hPct:null,complete};
+ const targetAt=lastAt!=null?lastAt-24*3600000:null;
+ const baseline=targetAt==null?null:valid.reduce((best,row)=>!best||Math.abs(Number(row[timestampKey])-targetAt)<Math.abs(Number(best[timestampKey])-targetAt)?row:best,null);
+ const baselineAt=baseline?Number(baseline[timestampKey]):null,baselineValue=baseline?Number(baseline[valueKey]):null;
+ const baselineOffsetHours=baselineAt!=null?Math.abs(baselineAt-targetAt)/3600000:null;
+ const measuredHours=baselineAt!=null&&lastAt!=null?(lastAt-baselineAt)/3600000:null;
+ const change24hPct=baselineValue>0&&lastValue!=null?(lastValue-baselineValue)/baselineValue*100:null;
+ const complete=valid.length>=2&&spanHours>=23&&ageHours>=0&&ageHours<=2&&baselineOffsetHours<=1.5&&measuredHours>=22.5&&measuredHours<=25.5&&change24hPct!=null;
+ return {points:valid.length,baseline:baselineValue,last:lastValue,baselineAt:baselineAt?new Date(baselineAt).toISOString():null,lastAt:lastAt?new Date(lastAt).toISOString():null,spanHours:spanHours==null?null:Number(spanHours.toFixed(2)),measuredHours:measuredHours==null?null:Number(measuredHours.toFixed(2)),baselineOffsetHours:baselineOffsetHours==null?null:Number(baselineOffsetHours.toFixed(2)),ageHours:ageHours==null?null:Number(ageHours.toFixed(2)),change24hPct:complete?change24hPct:null,complete};
 }
 function marketStructure(rows){
  let ordered=(Array.isArray(rows)?rows:[]).slice();
@@ -197,12 +202,12 @@ async function getMarket(){
   const [t,f,o,oiHist,c15,c1h]=await Promise.all([getBinanceJson("/fapi/v1/ticker/24hr?symbol=BTCUSDT"),getBinanceJson("/fapi/v1/premiumIndex?symbol=BTCUSDT"),getBinanceJson("/fapi/v1/openInterest?symbol=BTCUSDT"),getBinanceJson("/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25"),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220"),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220")]);
   const p=Number(t.lastPrice),op=Number(t.openPrice),fr=Number(f.lastFundingRate);
   const oiPrimary=summarizeOiHistory(oiHist,"sumOpenInterest","timestamp");
-  const crossResults=await Promise.allSettled([getOkxJson("/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=25"),getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP")]);
+  const crossResults=await Promise.allSettled([getOkxJson("/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=100"),getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP")]);
   const okxOi=crossResults[0].status==="fulfilled"?summarizeOiHistory(crossResults[0].value,"oiCcy","ts"):null;
   const okxTicker=crossResults[1].status==="fulfilled"?crossResults[1].value[0]:null,oiHistoryReady=oiPrimary.complete;
   return {symbol:"BTCUSDT",source:"Binance USDⓈ-M Futures (primary)",capturedAt:new Date().toISOString(),price:Number.isFinite(p)?p:null,change24hPct:Number.isFinite(p)&&op>0?(p-op)/op*100:null,quoteVolume24h:Number(t.quoteVolume)||null,markPrice:Number(f.markPrice)||null,fundingRate:Number.isFinite(fr)?fr:null,openInterestContracts:Number(o.openInterest)||null,oiChange24hPct:oiHistoryReady?oiPrimary.change24hPct:null,oiHistory:{...oiPrimary,period:"1h"},crossVenue:{okx:{available:!!okxTicker,price:Number(okxTicker?.last)||null,oiHistory:okxOi||{complete:false,change24hPct:null},error:crossResults[0].status==="rejected"?String(crossResults[0].reason?.message||crossResults[0].reason):null}},marketStructure:marketStructure(c15),indicators15m:indicators(c15),indicators1h:indicators(c1h),availability:{ticker:true,premiumIndex:true,openInterest:true,oiHistory:oiHistoryReady,oiCrossVenue:!!okxOi?.complete,klines15m:c15.length>0,klines1h:c1h.length>0},note:oiHistoryReady?"OI 24h dihitung dari histori 1 jam dengan rentang dan kesegaran data tervalidasi.":"Histori OI 24 jam belum lengkap atau sudah basi; Rule ditahan agar tidak memakai data perkiraan."};
  }catch(e){
-  const [tR,fR,oR,oiR,mR,c15R,c1hR]=await Promise.allSettled([getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/funding-rate?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=25"),getOkxJson("/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220")]);
+  const [tR,fR,oR,oiR,mR,c15R,c1hR]=await Promise.allSettled([getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/funding-rate?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=100"),getOkxJson("/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220")]);
   const t=tR.status==="fulfilled"?tR.value[0]:null,f=fR.status==="fulfilled"?fR.value[0]:null,o=oR.status==="fulfilled"?oR.value[0]:null,oiRows=oiR.status==="fulfilled"?oiR.value:[],m=mR.status==="fulfilled"?mR.value[0]:null,c15=c15R.status==="fulfilled"?c15R.value:[],c1h=c1hR.status==="fulfilled"?c1hR.value:[];
   const p=Number(t?.last),op=Number(t?.open24h),mp=Number(m?.markPx),fr=Number(f?.fundingRate);
   const oiPrimary=summarizeOiHistory(oiRows,"oiCcy","ts");
