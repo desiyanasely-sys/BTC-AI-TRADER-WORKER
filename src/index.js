@@ -338,7 +338,7 @@ async function runAiBrain(env){
 
 async function paperState(env){
  const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
- const trades=await env.DB.prepare("SELECT id,side,entry_price,exit_price,margin,leverage,quantity,pnl,status,opened_at,closed_at,reason,analysis_snapshot,strategy_version,evaluation FROM paper_trades ORDER BY id DESC LIMIT 100").all();
+ const trades=await env.DB.prepare("SELECT id,side,entry_price,exit_price,margin,leverage,quantity,pnl,status,opened_at,closed_at,reason,analysis_snapshot,strategy_version,evaluation,stop_loss_price,take_profit_price,exit_reason FROM paper_trades ORDER BY id DESC LIMIT 100").all();
  return {balance:Number(account?.balance??10000),position:trades.results.find(t=>t.status==="open")||null,history:trades.results.filter(t=>t.status==="closed"),storage:"Cloudflare D1"};
 }
 async function paperOpen(request,env){
@@ -362,18 +362,47 @@ async function paperOpen(request,env){
  ]);
  return json(await paperState(env),201);
 }
+async function closePaperPosition(env,position,exitPrice,exitReason){
+ const direction=position.side==="LONG"?1:-1;
+ const rawPnl=(exitPrice-Number(position.entry_price))*direction*Number(position.quantity);
+ const pnl=Math.max(-Number(position.margin),rawPnl),now=new Date().toISOString();
+ const evaluation={outcome:pnl>0?"WIN":pnl<0?"LOSS":"BREAKEVEN",pnl,returnOnMarginPct:pnl/Number(position.margin)*100,holdingSeconds:Math.max(0,Math.round((Date.now()-new Date(position.opened_at).getTime())/1000)),thesis:position.reason||"No rationale recorded",exitReason,stopLossPrice:position.stop_loss_price??null,takeProfitPrice:position.take_profit_price??null,evaluatedAt:now};
+ await env.DB.batch([env.DB.prepare("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',closed_at=?,evaluation=?,exit_reason=? WHERE id=? AND status='open'").bind(exitPrice,pnl,now,JSON.stringify(evaluation),exitReason,position.id),env.DB.prepare("UPDATE paper_account SET balance=balance+? WHERE id=1").bind(Number(position.margin)+pnl)]);
+ return await paperState(env);
+}
+async function autonomousPaperCycle(env){
+ const settings=await readAiSettings(env);
+ if(!settings.enabled||settings.mode!=="autonomous-paper")return {status:"inactive"};
+ const position=await env.DB.prepare("SELECT * FROM paper_trades WHERE status='open' LIMIT 1").first();
+ if(position){
+  const price=await getLivePrice(env),stop=Number(position.stop_loss_price),target=Number(position.take_profit_price);
+  let exitReason=null;
+  if(Number.isFinite(stop)&&stop>0&&(position.side==="LONG"?price<=stop:price>=stop))exitReason="AUTOMATIC_STOP_LOSS";
+  else if(Number.isFinite(target)&&target>0&&(position.side==="LONG"?price>=target:price<=target))exitReason="AUTOMATIC_TAKE_PROFIT";
+  if(exitReason)return {status:"position_closed",exitReason,state:await closePaperPosition(env,position,price,exitReason)};
+  return {status:"position_monitored",price};
+ }
+ const recent=await env.DB.prepare("SELECT generated_at FROM ai_decisions ORDER BY id DESC LIMIT 1").first();
+ if(recent?.generated_at&&Date.now()-new Date(recent.generated_at).getTime()<15*60*1000)return {status:"waiting_for_next_analysis",lastAnalysisAt:recent.generated_at};
+ const analysis=await runAiBrain(env),decision=analysis.result||{};
+ if(!["LONG","SHORT"].includes(decision.decision))return {status:"no_entry",decision:decision.decision,reason:decision.reason,missingData:decision.missingData||[]};
+ if((decision.missingData||[]).length>0||!Number.isFinite(Number(analysis.inputSummary?.oiChange24hPct)))return {status:"entry_blocked",reason:"Required market data is incomplete; no paper order was opened.",missingData:decision.missingData||[]};
+ const price=await getLivePrice(env),stop=Number(decision.stopLossPrice),target=Number(decision.takeProfitPrice),long=decision.decision==="LONG";
+ if(!Number.isFinite(price)||price<=0||!Number.isFinite(stop)||!Number.isFinite(target)||(long?(stop>=price||target<=price):(stop<=price||target>=price)))return {status:"entry_blocked",reason:"AI did not provide valid entry, stop-loss, and take-profit levels."};
+ const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first(),equity=Number(account?.balance||0);
+ const leverage=Math.max(1,Math.min(settings.maxLeverage,Math.round(Number(decision.suggestedLeverage)||1))),riskBudget=equity*settings.riskPerTradePct/100;
+ const riskPerMargin=leverage*Math.abs(price-stop)/price,maxMarginByRisk=riskPerMargin>0?riskBudget/riskPerMargin:0;
+ const requestedMargin=equity*Math.min(10,Math.max(0,Number(decision.suggestedMarginPct)||0))/100,margin=Math.min(requestedMargin,maxMarginByRisk,equity*0.10);
+ if(!Number.isFinite(margin)||margin<10)return {status:"entry_blocked",reason:"Position size would be below minimum or exceed the configured risk cap."};
+ const quantity=margin*leverage/price,now=new Date().toISOString();
+ await env.DB.batch([env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),env.DB.prepare("INSERT INTO paper_trades(side,entry_price,margin,leverage,quantity,status,opened_at,reason,analysis_snapshot,strategy_version,stop_loss_price,take_profit_price) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?)").bind(decision.decision,price,margin,leverage,quantity,now,String(decision.reason||"Autonomous paper decision").slice(0,3000),JSON.stringify(analysis).slice(0,12000),"autonomous-paper-v1",stop,target)]);
+ return {status:"position_opened",side:decision.decision,entryPrice:price,margin,leverage,stopLossPrice:stop,takeProfitPrice:target,riskBudget};
+}
 async function paperClose(env){
  const position=await env.DB.prepare("SELECT * FROM paper_trades WHERE status='open' LIMIT 1").first();
  if(!position)return json({error:"No open paper position."},409);
- const exitPrice=await getLivePrice(env),direction=position.side==="LONG"?1:-1;
- const rawPnl=(exitPrice-Number(position.entry_price))*direction*Number(position.quantity);
- const pnl=Math.max(-Number(position.margin),rawPnl),now=new Date().toISOString();
- const evaluation={outcome:pnl>0?"WIN":pnl<0?"LOSS":"BREAKEVEN",pnl,returnOnMarginPct:pnl/Number(position.margin)*100,holdingSeconds:Math.max(0,Math.round((Date.now()-new Date(position.opened_at).getTime())/1000)),thesis:position.reason||"No rationale recorded",note:rawPnl< -Number(position.margin)?"Paper loss capped at posted margin; liquidation price simulation is not yet modeled.":"Closed manually at current market price.",evaluatedAt:now};
- await env.DB.batch([
-  env.DB.prepare("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',closed_at=?,evaluation=? WHERE id=? AND status='open'").bind(exitPrice,pnl,now,JSON.stringify(evaluation),position.id),
-  env.DB.prepare("UPDATE paper_account SET balance=balance+? WHERE id=1").bind(Number(position.margin)+pnl)
- ]);
- return json(await paperState(env));
+ const exitPrice=await getLivePrice(env);
+ return json(await closePaperPosition(env,position,exitPrice,"MANUAL_CLOSE"));
 }
 
 async function ensureAiMissionTable(env){
@@ -427,7 +456,7 @@ async function getChart(url,env){
 }
 
 
-export default {async fetch(request,env,ctx){
+export default {async scheduled(event,env,ctx){try{await autonomousPaperCycle(env);}catch(error){console.error('Autonomous paper cycle failed:',error.message);}},async fetch(request,env,ctx){
   const url=new URL(request.url);
   try{
     if(url.pathname==="/api/chart"&&request.method==="GET"){
