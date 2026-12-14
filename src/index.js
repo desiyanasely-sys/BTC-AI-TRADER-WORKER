@@ -210,24 +210,84 @@ function analyze(market,news){
   return {engine:"BTC AI Trader decision engine v1.0",generatedAt:new Date().toISOString(),decision,confidence,rule,regime,reason,evidence,counterEvidence,missingData:missing,newsSentiment:dominantNews,newsCounts:sentimentCounts,risk:{mode:"paper-only",liveOrdersEnabled:false,stopLossTakeProfit:"Not configured; no order is created by this analysis endpoint."},disclaimer:"Rule-based explainable baseline, not an autonomous language-model opinion. Signals are not financial advice."};
 }
 async function getMarket(env){
- try{
-  const [t,f,o,oiHist,c15,c1h]=await Promise.all([getBinanceJson("/fapi/v1/ticker/24hr?symbol=BTCUSDT",env),getBinanceJson("/fapi/v1/premiumIndex?symbol=BTCUSDT",env),getBinanceJson("/fapi/v1/openInterest?symbol=BTCUSDT",env),getBinanceJson("/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25",env),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220",env),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220",env)]);
-  const p=Number(t.lastPrice),op=Number(t.openPrice),fr=Number(f.lastFundingRate);
-  const oiPrimary=summarizeOiHistory(oiHist,"sumOpenInterest","timestamp");
-  const crossResults=await Promise.allSettled([getOkxJson("/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=100"),getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP")]);
-  const okxOi=crossResults[0].status==="fulfilled"?summarizeOiHistory(crossResults[0].value,"oiCcy","ts"):null;
-  const okxTicker=crossResults[1].status==="fulfilled"?crossResults[1].value[0]:null,oiHistoryReady=oiPrimary.complete;
-  return {symbol:"BTCUSDT",source:"Binance USDⓈ-M Futures (primary)",capturedAt:new Date().toISOString(),price:Number.isFinite(p)?p:null,change24hPct:Number.isFinite(p)&&op>0?(p-op)/op*100:null,quoteVolume24h:Number(t.quoteVolume)||null,markPrice:Number(f.markPrice)||null,fundingRate:Number.isFinite(fr)?fr:null,openInterestContracts:Number(o.openInterest)||null,oiChange24hPct:oiHistoryReady?oiPrimary.change24hPct:null,oiHistory:{...oiPrimary,period:"1h"},crossVenue:{okx:{available:!!okxTicker,price:Number(okxTicker?.last)||null,oiHistory:okxOi||{complete:false,change24hPct:null},error:crossResults[0].status==="rejected"?String(crossResults[0].reason?.message||crossResults[0].reason):null}},marketStructure:marketStructure(c15),indicators15m:indicators(c15),indicators1h:indicators(c1h),availability:{ticker:true,premiumIndex:true,openInterest:true,oiHistory:oiHistoryReady,oiCrossVenue:!!okxOi?.complete,klines15m:c15.length>0,klines1h:c1h.length>0},note:oiHistoryReady?"OI 24h dihitung dari histori 1 jam dengan rentang dan kesegaran data tervalidasi.":"Histori OI 24 jam belum lengkap atau sudah basi; Rule ditahan agar tidak memakai data perkiraan."};
- }catch(e){
-  const [tR,fR,oR,oiR,mR,c15R,c1hR]=await Promise.allSettled([getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/funding-rate?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=100"),getOkxJson("/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220")]);
-  const t=tR.status==="fulfilled"?tR.value[0]:null,f=fR.status==="fulfilled"?fR.value[0]:null,o=oR.status==="fulfilled"?oR.value[0]:null,oiRows=oiR.status==="fulfilled"?oiR.value:[],m=mR.status==="fulfilled"?mR.value[0]:null,c15=c15R.status==="fulfilled"?c15R.value:[],c1h=c1hR.status==="fulfilled"?c1hR.value:[];
-  const p=Number(t?.last),op=Number(t?.open24h),mp=Number(m?.markPx),fr=Number(f?.fundingRate);
-  const oiPrimary=summarizeOiHistory(oiRows,"oiCcy","ts");
-  const crossResults=await Promise.allSettled([getBinanceJson("/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25",env),getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT",env)]);
-  const binanceOi=crossResults[0].status==="fulfilled"?summarizeOiHistory(crossResults[0].value,"sumOpenInterest","timestamp"):null,binancePrice=crossResults[1].status==="fulfilled"?Number(crossResults[1].value.price):null,oiHistoryReady=oiPrimary.complete;
-  const diagnostic = result => result.status==="rejected" ? String(result.reason?.message||result.reason) : null;
-  return {symbol:"BTC-USDT-SWAP",source:"OKX fallback; Binance primary unavailable: "+e.message,capturedAt:new Date().toISOString(),price:Number.isFinite(p)?p:null,change24hPct:Number.isFinite(p)&&op>0?(p-op)/op*100:null,quoteVolume24h:Number(t?.volCcy24h)||null,markPrice:Number.isFinite(mp)?mp:null,fundingRate:Number.isFinite(fr)?fr:null,openInterestContracts:Number(o?.oi)||null,oiChange24hPct:oiHistoryReady?oiPrimary.change24hPct:null,oiHistory:{...oiPrimary,period:"1h"},crossVenue:{binance:{available:Number.isFinite(binancePrice),price:Number.isFinite(binancePrice)?binancePrice:null,oiHistory:binanceOi||{complete:false,change24hPct:null},error:crossResults[0].status==="rejected"?String(crossResults[0].reason?.message||crossResults[0].reason):null}},marketStructure:marketStructure(okxRowsForIndicators(c15)),indicators15m:indicators(okxRowsForIndicators(c15)),indicators1h:indicators(okxRowsForIndicators(c1h)),availability:{ticker:!!t,premiumIndex:!!f,openInterest:!!o,oiHistory:oiHistoryReady,oiCrossVenue:!!binanceOi?.complete,klines15m:c15.length>0,klines1h:c1h.length>0},diagnostics:{okxTicker:diagnostic(tR),okxFundingRate:diagnostic(fR),okxOpenInterest:diagnostic(oR),okxOiHistory:diagnostic(oiR),okxMarkPrice:diagnostic(mR),okxKlines15m:diagnostic(c15R),okxKlines1h:diagnostic(c1hR)},note:oiHistoryReady?"OI 24h dihitung dari histori 1 jam dengan rentang dan kesegaran data tervalidasi.":"OKX fallback aktif, tetapi histori OI 24 jam belum lengkap atau sudah basi."};
- }
+ const binancePaths={
+  ticker:"/fapi/v1/ticker/24hr?symbol=BTCUSDT",
+  funding:"/fapi/v1/premiumIndex?symbol=BTCUSDT",
+  openInterest:"/fapi/v1/openInterest?symbol=BTCUSDT",
+  oiHistory:"/futures/data/openInterestHist?symbol=BTCUSDT&period=1h&limit=25",
+  candles15m:"/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220",
+  candles1h:"/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220"
+ };
+ const entries=Object.entries(binancePaths);
+ const settled=await Promise.allSettled(entries.map(([,path])=>getBinanceJson(path,env)));
+ const binance={},diagnostics={};
+ entries.forEach(([key],i)=>{
+  const result=settled[i];
+  if(result.status==="fulfilled")binance[key]=result.value;
+  else diagnostics["binance"+key[0].toUpperCase()+key.slice(1)]=String(result.reason?.message||result.reason);
+ });
+ const okxPaths={
+  ticker:"/api/v5/market/ticker?instId=BTC-USDT-SWAP",
+  funding:"/api/v5/public/funding-rate?instId=BTC-USDT-SWAP",
+  openInterest:"/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP",
+  oiHistory:"/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=100",
+  markPrice:"/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP",
+  candles15m:"/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220",
+  candles1h:"/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220"
+ };
+ const needOkx=!binance.ticker||!binance.funding||!binance.openInterest||!binance.candles15m||!binance.candles1h||!binance.oiHistory;
+ const okxSettled=needOkx?await Promise.allSettled(Object.entries(okxPaths).map(([,path])=>getOkxJson(path))):[];
+ const okx={};
+ if(needOkx)Object.keys(okxPaths).forEach((key,i)=>{
+  const result=okxSettled[i];
+  if(result.status==="fulfilled")okx[key]=result.value;
+  else diagnostics["okx"+key[0].toUpperCase()+key.slice(1)]=String(result.reason?.message||result.reason);
+ });
+ const t=binance.ticker||okx.ticker?.[0]||null;
+ const f=binance.funding||okx.funding?.[0]||null;
+ const o=binance.openInterest||okx.openInterest?.[0]||null;
+ const mark=okx.markPrice?.[0]||null;
+ const p=Number(binance.ticker?.lastPrice??okx.ticker?.[0]?.last);
+ const op=Number(binance.ticker?.openPrice??okx.ticker?.[0]?.open24h);
+ const fr=Number(binance.funding?.lastFundingRate??okx.funding?.[0]?.fundingRate);
+ const oiRows=binance.oiHistory||[];
+ const binanceOi=summarizeOiHistory(oiRows,"sumOpenInterest","timestamp");
+ const okxOi=summarizeOiHistory(okx.oiHistory||[],"oiCcy","ts");
+ const oiPrimary=binanceOi.complete?binanceOi:okxOi.complete?okxOi:binanceOi.points?binanceOi:okxOi;
+ const oiSource=binanceOi.complete?"Binance":okxOi.complete?"OKX":binanceOi.points?"Binance":"OKX";
+ const c15=binance.candles15m||okx.candles15m||[];
+ const c1h=binance.candles1h||okx.candles1h||[];
+ const c15IsBinance=!!binance.candles15m,c1hIsBinance=!!binance.candles1h;
+ const tickerIsBinance=!!binance.ticker,fundingIsBinance=!!binance.funding,oiIsBinance=!!binance.openInterest;
+ const coreReady=Number.isFinite(p)&&p>0&&Number.isFinite(fr)&&!!o;
+ const sourceParts=[tickerIsBinance&&"price Binance",fundingIsBinance&&"funding Binance",oiIsBinance&&"open interest Binance",!tickerIsBinance&&"price OKX fallback",!fundingIsBinance&&"funding OKX fallback",!oiIsBinance&&"open interest OKX fallback"].filter(Boolean);
+ return {
+  symbol:tickerIsBinance?"BTCUSDT":"BTC-USDT-SWAP",
+  source:sourceParts.join(" · ")||"Multi-source fallback",
+  capturedAt:new Date().toISOString(),
+  price:Number.isFinite(p)?p:null,
+  change24hPct:Number.isFinite(p)&&Number.isFinite(op)&&op>0?(p-op)/op*100:null,
+  quoteVolume24h:Number(binance.ticker?.quoteVolume??okx.ticker?.[0]?.volCcy24h)||null,
+  markPrice:Number(binance.funding?.markPrice??mark?.markPx)||null,
+  fundingRate:Number.isFinite(fr)?fr:null,
+  openInterestContracts:Number(binance.openInterest?.openInterest??okx.openInterest?.[0]?.oi)||null,
+  oiChange24hPct:oiPrimary.complete?oiPrimary.change24hPct:null,
+  oiHistory:{...oiPrimary,period:"1h",source:oiSource,binance:binanceOi,okx:okxOi},
+  crossVenue:{
+   binance:{available:!!binance.ticker,price:Number(binance.ticker?.lastPrice)||null,oiHistory:binanceOi},
+   okx:{available:!!okx.ticker?.[0],price:Number(okx.ticker?.[0]?.last)||null,oiHistory:okxOi}
+  },
+  marketStructure:marketStructure(c15IsBinance?c15:okxRowsForIndicators(c15)),
+  indicators15m:indicators(c15IsBinance?c15:okxRowsForIndicators(c15)),
+  indicators1h:indicators(c1hIsBinance?c1h:okxRowsForIndicators(c1h)),
+  availability:{
+   ticker:!!t,fundingRate:Number.isFinite(fr),openInterest:!!o,
+   oiHistory:!!oiPrimary.complete,oiCrossVenue:!!(binanceOi.complete&&okxOi.complete),
+   klines15m:c15.length>0,klines1h:c1h.length>0,core:coreReady
+  },
+  diagnostics,
+  note:oiPrimary.complete?"OI 24h dihitung dari histori 1 jam yang lolos validasi rentang dan kesegaran data ("+oiSource+").":"Histori OI 24 jam belum memenuhi validasi; Rule ditahan agar tidak memakai data perkiraan."
+ };
 }
 
 async function getTelegramSignals(){
