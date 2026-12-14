@@ -292,6 +292,7 @@ export default {async fetch(request,env,ctx){
       analysis.settingsApplied={enabled:settings.enabled,mode:settings.mode,minConfidence:settings.minConfidence,allowedDirections:settings.allowedDirections};
       return json({market,analysis,settings});
     }
+    if(url.pathname==="/api/telegram/status"&&request.method==="GET")return json({configured:!!(env.TELEGRAM_BOT_TOKEN&&env.TELEGRAM_CHAT_ID),botTokenConfigured:!!env.TELEGRAM_BOT_TOKEN,chatIdConfigured:!!env.TELEGRAM_CHAT_ID});
     if(url.pathname==="/api/telegram/test"&&request.method==="POST"){
       if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"Telegram secrets not configured"},400);
       const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text:"BTC AI Trader Worker: test notification berhasil."})});
