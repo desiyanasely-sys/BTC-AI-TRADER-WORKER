@@ -157,6 +157,10 @@ async function paperState(env){
 async function paperOpen(request,env){
  const body=await request.json();
  const side=body.side,margin=Number(body.margin),leverage=Number(body.leverage);
+ const settings=await readAiSettings(env);
+ if(!settings.enabled)return json({error:"AI Trader is disabled in settings."},403);
+ if(!settings.allowedDirections.includes(side))return json({error:"This direction is disabled in AI Trader settings."},403);
+ if(!Number.isInteger(leverage)||leverage>settings.maxLeverage)return json({error:"Leverage exceeds the configured maximum of "+settings.maxLeverage+"x."},400);
  if(!["LONG","SHORT"].includes(side)||!Number.isFinite(margin)||margin<10||!Number.isInteger(leverage)||leverage<1||leverage>20)return json({error:"Invalid side, margin (min 10), or leverage (1-20)."},400);
  const market=await getJson(BINANCE+"/fapi/v1/ticker/price?symbol=BTCUSDT");
  const price=Number(market.price);
