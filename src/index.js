@@ -56,39 +56,33 @@ function okxRowsToCandles(rows){
 }
 function okxRowsForIndicators(rows){return rows.slice().reverse();}
 function summarizeOiHistory(rows,valueKey,timestampKey){
- const valid=(Array.isArray(rows)?rows:[])
-  .map(row=>({at:Number(row?.[timestampKey]),value:Number(row?.[valueKey])}))
-  .filter(point=>Number.isFinite(point.at)&&Number.isFinite(point.value)&&point.value>0)
-  .sort((a,b)=>a.at-b.at)
-  .filter((point,index,array)=>index===0||point.at>array[index-1].at);
- const first=valid[0],last=valid.at(-1),lastValue=last?.value??null;
- const firstAt=first?.at??null,lastAt=last?.at??null;
+ const valid=(Array.isArray(rows)?rows:[]).map(row=>{
+  const rawValue=row?.[valueKey]??row?.oiCcy??row?.oiUsd??row?.oi??row?.sumOpenInterest??row?.sumOpenInterestValue;
+  const rawTime=row?.[timestampKey]??row?.ts??row?.timestamp??row?.time;
+  let at=Number(rawTime);
+  if(Number.isFinite(at)&&at>0&&at<1e12)at*=1000;
+  return {at,value:Number(rawValue)};
+ }).filter(x=>Number.isFinite(x.at)&&Number.isFinite(x.value)&&x.value>0)
+ .sort((x,y)=>x.at-y.at).filter((x,i,arr)=>i===0||x.at>arr[i-1].at);
+ const first=valid[0],last=valid.at(-1),firstAt=first?.at??null,lastAt=last?.at??null,lastValue=last?.value??null;
  const spanHours=firstAt!=null&&lastAt!=null?(lastAt-firstAt)/3600000:null;
  const ageHours=lastAt!=null?(Date.now()-lastAt)/3600000:null;
- const targetAt=lastAt!=null?lastAt-24*3600000:null;
- let baselineValue=null,baselineOffsetHours=null,baselineGapHours=null;
- if(targetAt!=null&&valid.length){
+ const targetAt=lastAt!=null?lastAt-86400000:null;
+ let baselineValue=null,baselineOffsetHours=null,baselineGapHours=null,baselineAt=null;
+ if(targetAt!=null){
   let before=null,after=null;
   for(const point of valid){if(point.at<=targetAt)before=point;if(point.at>=targetAt){after=point;break;}}
   if(before&&after&&before!==after){
    baselineGapHours=(after.at-before.at)/3600000;
-   if(baselineGapHours<=3){
-    const fraction=(targetAt-before.at)/(after.at-before.at);
-    baselineValue=before.value+(after.value-before.value)*fraction;
-    baselineOffsetHours=0;
-   }
+   if(baselineGapHours<=3){const f=(targetAt-before.at)/(after.at-before.at);baselineValue=before.value+(after.value-before.value)*f;baselineAt=targetAt;baselineOffsetHours=0;}
   }else{
    const nearest=before||after;
-   if(nearest){
-    baselineOffsetHours=Math.abs(nearest.at-targetAt)/3600000;
-    if(baselineOffsetHours<=1.5)baselineValue=nearest.value;
-   }
+   if(nearest){baselineOffsetHours=Math.abs(nearest.at-targetAt)/3600000;if(baselineOffsetHours<=1.5){baselineValue=nearest.value;baselineAt=nearest.at;}}
   }
  }
- const measuredHours=baselineValue!=null&&lastAt!=null?24:null;
  const change24hPct=baselineValue>0&&lastValue!=null?(lastValue-baselineValue)/baselineValue*100:null;
  const complete=valid.length>=2&&spanHours>=22.5&&ageHours>=0&&ageHours<=3&&baselineValue!=null&&change24hPct!=null;
- return {points:valid.length,baseline:baselineValue,last:lastValue,baselineAt:baselineValue!=null&&targetAt?new Date(targetAt).toISOString():null,lastAt:lastAt?new Date(lastAt).toISOString():null,spanHours:spanHours==null?null:Number(spanHours.toFixed(2)),measuredHours,baselineOffsetHours:baselineOffsetHours==null?null:Number(baselineOffsetHours.toFixed(2)),baselineGapHours:baselineGapHours==null?null:Number(baselineGapHours.toFixed(2)),ageHours:ageHours==null?null:Number(ageHours.toFixed(2)),change24hPct:complete?change24hPct:null,complete,method:"24h timestamp baseline with interpolation between adjacent hourly observations"};
+ return {points:valid.length,baseline:baselineValue,last:lastValue,baselineAt:baselineAt?new Date(baselineAt).toISOString():null,lastAt:lastAt?new Date(lastAt).toISOString():null,spanHours:spanHours==null?null:Number(spanHours.toFixed(2)),measuredHours:baselineAt!=null&&lastAt!=null?Number(((lastAt-baselineAt)/3600000).toFixed(2)):null,baselineOffsetHours:baselineOffsetHours==null?null:Number(baselineOffsetHours.toFixed(2)),baselineGapHours:baselineGapHours==null?null:Number(baselineGapHours.toFixed(2)),ageHours:ageHours==null?null:Number(ageHours.toFixed(2)),change24hPct:complete?change24hPct:null,complete,method:"normalized OI fields with 24h timestamp baseline"};
 }
 function marketStructure(rows){
  let ordered=(Array.isArray(rows)?rows:[]).slice();
