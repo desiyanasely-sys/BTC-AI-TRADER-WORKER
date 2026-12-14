@@ -194,10 +194,16 @@ async function getMarket(){
 
 async function getTelegramSignals(){
  const feedUrl="https://raw.githubusercontent.com/desiyanjuys-sys/BTC-Market-Intelligence/mvp/btc-trading-intelligence-v1/web/bot-events.json";
- const feedResponse=await fetch(feedUrl,{headers:{"accept":"application/json","user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:15}});
- if(!feedResponse.ok)return {connected:false,error:"Telegram bot archive unavailable",httpStatus:feedResponse.status,count:0,events:[],updatedAt:new Date().toISOString()};
- const feed=await feedResponse.json(),events=Array.isArray(feed.events)?feed.events:[];
- return {connected:true,source:"BTC Intelligence Trade · existing Telegram signal bot",count:events.length,events,updatedAt:new Date().toISOString(),usage:"Analysis input only; not an automatic entry instruction."};
+ try{
+  const feedResponse=await fetch(feedUrl,{headers:{"accept":"application/json","user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:15}});
+  if(!feedResponse.ok)return {connected:false,source:"BTC Intelligence Trade · existing Telegram signal bot",sourceStatus:"archive_unavailable",error:"Telegram archive request returned HTTP "+feedResponse.status, httpStatus:feedResponse.status,archiveUrl:feedUrl,count:null,events:[],updatedAt:new Date().toISOString(),usage:"No Telegram events were evaluated because the archive could not be read. Do not interpret this as zero signals."};
+  const feed=await feedResponse.json();
+  if(!feed||!Array.isArray(feed.events))return {connected:false,source:"BTC Intelligence Trade · existing Telegram signal bot",sourceStatus:"invalid_archive_format",error:"Archive JSON is reachable but does not contain an events array.",httpStatus:200,archiveUrl:feedUrl,count:null,events:[],updatedAt:new Date().toISOString(),usage:"Telegram input is unavailable; do not infer that there were no signals."};
+  const events=feed.events;
+  return {connected:true,source:"BTC Intelligence Trade · existing Telegram signal bot",sourceStatus:"connected",count:events.length,events:events.slice(-100),updatedAt:new Date().toISOString(),archiveUrl:feedUrl,usage:"Analysis input only; not an automatic entry instruction."};
+ }catch(error){
+  return {connected:false,source:"BTC Intelligence Trade · existing Telegram signal bot",sourceStatus:"archive_error",error:String(error.message||error).slice(0,400),archiveUrl:feedUrl,count:null,events:[],updatedAt:new Date().toISOString(),usage:"Telegram input is unavailable; do not infer that there were no signals."};
+ }
 }
 async function runAiBrain(env){
  const model="gpt-6.2-sol";
