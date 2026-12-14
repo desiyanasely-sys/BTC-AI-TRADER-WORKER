@@ -386,7 +386,7 @@ async function autonomousPaperCycle(env){
  if(recent?.generated_at&&Date.now()-new Date(recent.generated_at).getTime()<15*60*1000)return {status:"waiting_for_next_analysis",lastAnalysisAt:recent.generated_at};
  const analysis=await runAiBrain(env),decision=analysis.result||{};
  if(!["LONG","SHORT"].includes(decision.decision))return {status:"no_entry",decision:decision.decision,reason:decision.reason,missingData:decision.missingData||[]};
- if((decision.missingData||[]).length>0||!Number.isFinite(Number(analysis.inputSummary?.oiChange24hPct)))return {status:"entry_blocked",reason:"Required market data is incomplete; no paper order was opened.",missingData:decision.missingData||[]};
+ if((decision.missingData||[]).length>0||analysis.inputSummary?.oiChange24hPct==null||!Number.isFinite(Number(analysis.inputSummary.oiChange24hPct)))return {status:"entry_blocked",reason:"Required market data is incomplete; no paper order was opened.",missingData:decision.missingData||[]};
  const price=await getLivePrice(env),stop=Number(decision.stopLossPrice),target=Number(decision.takeProfitPrice),long=decision.decision==="LONG";
  if(!Number.isFinite(price)||price<=0||!Number.isFinite(stop)||!Number.isFinite(target)||(long?(stop>=price||target<=price):(stop<=price||target>=price)))return {status:"entry_blocked",reason:"AI did not provide valid entry, stop-loss, and take-profit levels."};
  const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first(),equity=Number(account?.balance||0);
