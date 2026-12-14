@@ -323,6 +323,18 @@ async function readLearningContext(env){
  ]);
  return {recentLearning:logs.results||[],recentClosedTrades:trades.results||[],recentExperiments:experiments.results||[]};
 }
+async function getLearningDashboard(env){
+ const [logs,trades,experiments,decisions]=await Promise.all([
+  env.DB.prepare("SELECT id,created_at,event_type,decision_id,trade_id,strategy_version,market_bias,confidence,horizon,hypothesis,observation,lesson,next_experiment,metrics_json FROM ai_learning_log ORDER BY id DESC LIMIT 100").all(),
+  env.DB.prepare("SELECT id,side,entry_price,exit_price,pnl,status,opened_at,closed_at,strategy_version,evaluation,exit_reason FROM paper_trades ORDER BY id DESC LIMIT 100").all(),
+  env.DB.prepare("SELECT id,created_at,updated_at,name,hypothesis,strategy_version,status,baseline_metrics,result_metrics,conclusion,next_action FROM ai_experiments ORDER BY id DESC LIMIT 100").all(),
+  env.DB.prepare("SELECT id,generated_at,decision,confidence,reason,result_json FROM ai_decisions ORDER BY id DESC LIMIT 100").all()
+ ]);
+ const closed=(trades.results||[]).filter(t=>t.status==="closed"),wins=closed.filter(t=>Number(t.pnl)>0),losses=closed.filter(t=>Number(t.pnl)<0);
+ const grossWin=wins.reduce((s,t)=>s+Number(t.pnl||0),0),grossLoss=Math.abs(losses.reduce((s,t)=>s+Number(t.pnl||0),0));
+ const total=closed.length,winRate=total?wins.length/total*100:null;
+ return {generatedAt:new Date().toISOString(),summary:{decisions:(decisions.results||[]).length,forecasts:(logs.results||[]).filter(x=>x.event_type==="FORECAST").length,closedTrades:total,wins:wins.length,losses:losses.length,winRatePct:winRate,realizedPnl:closed.reduce((s,t)=>s+Number(t.pnl||0),0),profitFactor:grossLoss?grossWin/grossLoss:(grossWin?null:0),experiments:(experiments.results||[]).length,learningEntries:(logs.results||[]).length},learningLog:logs.results||[],experiments:experiments.results||[],trades:trades.results||[],decisions:decisions.results||[]};
+}
 async function exportKnowledgeBackup(env){
  const [mission,settings,decisions,trades,learning,experiments,account]=await Promise.all([
   readAiMission(env),readAiSettings(env),
@@ -477,6 +489,7 @@ export default {async scheduled(event,env,ctx){try{await autonomousPaperCycle(en
     if(url.pathname==="/api/ai/mission"&&request.method==="POST")return await saveAiMission(request,env);
     if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
     if(url.pathname==="/api/ai/settings"&&request.method==="POST")return await saveAiSettings(request,env);
+    if(url.pathname==="/api/ai/learning"&&request.method==="GET")return json(await getLearningDashboard(env));
     if(url.pathname==="/api/knowledge/backup"&&request.method==="GET"){const backup=await exportKnowledgeBackup(env);return new Response(JSON.stringify(backup,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","content-disposition":"attachment; filename=\"gpt-sol-knowledge-backup.json\"","cache-control":"no-store"}});}
     if(url.pathname==="/api/journal"&&request.method==="GET")return json(await paperState(env));
     if(url.pathname==="/api/paper/state"&&request.method==="GET")return json(await paperState(env));
