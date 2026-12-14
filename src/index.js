@@ -192,46 +192,52 @@ async function getMarket(){
  }
 }
 
+async function getTelegramSignals(){
+ const feedUrl="https://raw.githubusercontent.com/desiyanjuys-sys/BTC-Market-Intelligence/mvp/btc-trading-intelligence-v1/web/bot-events.json";
+ const feedResponse=await fetch(feedUrl,{headers:{"accept":"application/json","user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:15}});
+ if(!feedResponse.ok)return {connected:false,error:"Telegram bot archive unavailable",httpStatus:feedResponse.status,count:0,events:[],updatedAt:new Date().toISOString()};
+ const feed=await feedResponse.json(),events=Array.isArray(feed.events)?feed.events:[];
+ return {connected:true,source:"BTC Intelligence Trade · existing Telegram signal bot",count:events.length,events,updatedAt:new Date().toISOString(),usage:"Analysis input only; not an automatic entry instruction."};
+}
 async function paperState(env){
  const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
- const trades=await env.DB.prepare("SELECT id,side,entry_price,exit_price,margin,leverage,quantity,pnl,status,opened_at,closed_at FROM paper_trades ORDER BY id DESC LIMIT 100").all();
+ const trades=await env.DB.prepare("SELECT id,side,entry_price,exit_price,margin,leverage,quantity,pnl,status,opened_at,closed_at,reason,analysis_snapshot,strategy_version,evaluation FROM paper_trades ORDER BY id DESC LIMIT 100").all();
  return {balance:Number(account?.balance??10000),position:trades.results.find(t=>t.status==="open")||null,history:trades.results.filter(t=>t.status==="closed"),storage:"Cloudflare D1"};
 }
 async function paperOpen(request,env){
- const body=await request.json();
- const side=body.side,margin=Number(body.margin),leverage=Number(body.leverage);
+ const body=await request.json(),side=body.side,margin=Number(body.margin),leverage=Number(body.leverage);
+ const reason=typeof body.reason==="string"?body.reason.trim().slice(0,3000):"Manual paper trade";
+ const analysisSnapshot=body.analysisSnapshot&&typeof body.analysisSnapshot==="object"?JSON.stringify(body.analysisSnapshot).slice(0,12000):null;
+ const strategyVersion=typeof body.strategyVersion==="string"?body.strategyVersion.slice(0,80):"manual-v1";
  const settings=await readAiSettings(env);
  if(!settings.enabled)return json({error:"AI Trader is disabled in settings."},403);
  if(!settings.allowedDirections.includes(side))return json({error:"This direction is disabled in AI Trader settings."},403);
  if(!Number.isInteger(leverage)||leverage>settings.maxLeverage)return json({error:"Leverage exceeds the configured maximum of "+settings.maxLeverage+"x."},400);
  if(!["LONG","SHORT"].includes(side)||!Number.isFinite(margin)||margin<10||!Number.isInteger(leverage)||leverage<1||leverage>20)return json({error:"Invalid side, margin (min 10), or leverage (1-20)."},400);
- const price=await getLivePrice();
- const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
+ const price=await getLivePrice(),account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
  const existing=await env.DB.prepare("SELECT id FROM paper_trades WHERE status='open' LIMIT 1").first();
  if(existing)return json({error:"A paper position is already open."},409);
  if(!account||Number(account.balance)<margin)return json({error:"Insufficient paper balance."},400);
- const quantity=margin*leverage/price;
- const now=new Date().toISOString();
+ const quantity=margin*leverage/price,now=new Date().toISOString();
  await env.DB.batch([
   env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),
-  env.DB.prepare("INSERT INTO paper_trades(side,entry_price,margin,leverage,quantity,status,opened_at) VALUES(?,?,?,?,?,'open',?)").bind(side,price,margin,leverage,quantity,now)
+  env.DB.prepare("INSERT INTO paper_trades(side,entry_price,margin,leverage,quantity,status,opened_at,reason,analysis_snapshot,strategy_version) VALUES(?,?,?,?,?,'open',?,?,?,?)").bind(side,price,margin,leverage,quantity,now,reason||"No rationale supplied",analysisSnapshot,strategyVersion)
  ]);
  return json(await paperState(env),201);
 }
 async function paperClose(env){
  const position=await env.DB.prepare("SELECT * FROM paper_trades WHERE status='open' LIMIT 1").first();
  if(!position)return json({error:"No open paper position."},409);
- const exitPrice=await getLivePrice();
- const direction=position.side==="LONG"?1:-1;
- const pnl=(exitPrice-Number(position.entry_price))*direction*Number(position.quantity);
- const now=new Date().toISOString();
+ const exitPrice=await getLivePrice(),direction=position.side==="LONG"?1:-1;
+ const rawPnl=(exitPrice-Number(position.entry_price))*direction*Number(position.quantity);
+ const pnl=Math.max(-Number(position.margin),rawPnl),now=new Date().toISOString();
+ const evaluation={outcome:pnl>0?"WIN":pnl<0?"LOSS":"BREAKEVEN",pnl,returnOnMarginPct:pnl/Number(position.margin)*100,holdingSeconds:Math.max(0,Math.round((Date.now()-new Date(position.opened_at).getTime())/1000)),thesis:position.reason||"No rationale recorded",note:rawPnl< -Number(position.margin)?"Paper loss capped at posted margin; liquidation price simulation is not yet modeled.":"Closed manually at current market price.",evaluatedAt:now};
  await env.DB.batch([
-  env.DB.prepare("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',closed_at=? WHERE id=? AND status='open'").bind(exitPrice,pnl,now,position.id),
+  env.DB.prepare("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',closed_at=?,evaluation=? WHERE id=? AND status='open'").bind(exitPrice,pnl,now,JSON.stringify(evaluation),position.id),
   env.DB.prepare("UPDATE paper_account SET balance=balance+? WHERE id=1").bind(Number(position.margin)+pnl)
  ]);
  return json(await paperState(env));
 }
-
 
 async function ensureAiMissionTable(env){
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_missions (id INTEGER PRIMARY KEY CHECK(id=1), command TEXT NOT NULL DEFAULT '', updated_at TEXT)").run();
@@ -309,20 +315,14 @@ export default {async fetch(request,env,ctx){
     if(url.pathname==="/api/market")return json(await getMarket());
     if(url.pathname==="/api/news")return json(await getNews());
     if(url.pathname==="/api/analysis"){
-      const [market,news,settings]=await Promise.all([getMarket(),getNews(),readAiSettings(env)]);
+      const [market,news,settings,telegram]=await Promise.all([getMarket(),getNews(),readAiSettings(env),getTelegramSignals()]);
       const analysis=analyze(market,news);
+      analysis.inputs={market,news,telegram};
       if(!settings.enabled||!settings.allowedDirections.includes(analysis.decision)||analysis.confidence<settings.minConfidence){if(analysis.decision!=="WAIT")analysis.counterEvidence.push("Keputusan ditahan oleh konfigurasi AI Trader.");analysis.decision="WAIT";}
       analysis.settingsApplied={enabled:settings.enabled,mode:settings.mode,minConfidence:settings.minConfidence,allowedDirections:settings.allowedDirections};
       return json({market,analysis,settings});
     }
-    if(url.pathname==="/api/telegram/signals"&&request.method==="GET"){
-      const feedUrl="https://raw.githubusercontent.com/desiyanasely-sys/BTC-Market-Intelligence/mvp/btc-trading-intelligence-v1/web/bot-events.json";
-      const feedResponse=await fetch(feedUrl,{headers:{"accept":"application/json","user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:15}});
-      if(!feedResponse.ok)return json({connected:false,error:"Telegram bot archive unavailable",httpStatus:feedResponse.status,events:[]},502);
-      const feed=await feedResponse.json();
-      const events=Array.isArray(feed.events)?feed.events:[];
-      return json({connected:true,source:"BTC Intelligence Trade · existing Telegram signal bot",count:events.length,events,updatedAt:new Date().toISOString(),usage:"Analysis input only; not an automatic entry instruction."});
-    }
+    if(url.pathname==="/api/telegram/signals"&&request.method==="GET")return json(await getTelegramSignals());
     return env.ASSETS.fetch(request);
   }catch(error){return json({error:"Worker request failed",detail:error.message},500);}
 }};
