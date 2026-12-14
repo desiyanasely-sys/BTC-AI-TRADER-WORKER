@@ -363,6 +363,21 @@ async function getMarket(env){
  };
 }
 
+async function marketDiagnostics(env){
+ const probes=[
+  ["binance_futures",()=>getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT",env)],
+  ["binance_spot",()=>getJson("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT")],
+  ["okx_swap",()=>getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP")],
+  ["bybit_indonesia",()=>getBybitJson("/v5/market/tickers?category=linear&symbol=BTCUSDT")],
+  ["bybit_global",async()=>{const r=await getJson("https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT");if(Number(r.retCode)!==0)throw new Error("Bybit API "+r.retCode+": "+r.retMsg);return r.result;}]
+ ];
+ const results=await Promise.all(probes.map(async([name,fn])=>{
+  const started=Date.now();
+  try{const value=await Promise.race([fn(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Probe timeout after 6000ms")),6000))]);return {provider:name,ok:true,latencyMs:Date.now()-started,hasData:!!value};}
+  catch(error){return {provider:name,ok:false,latencyMs:Date.now()-started,error:String(error.message||error)};}
+ }));
+ return {checkedAt:new Date().toISOString(),runtime:"Cloudflare Worker egress",results};
+}
 async function getTelegramSignals(){
  const feedUrl="https://raw.githubusercontent.com/desiyanasely-sys/BTC-Market-Intelligence/mvp/btc-trading-intelligence-v1/web/bot-events.json";
  try{
@@ -561,6 +576,7 @@ export default {async scheduled(event,env,ctx){try{await autonomousPaperCycle(en
     if(url.pathname==="/api/paper/open"&&request.method==="POST")return await paperOpen(request,env);
     if(url.pathname==="/api/paper/close"&&request.method==="POST")return await paperClose(env);
     if(url.pathname==="/api/health")return json({ok:true,service:"BTC AI Trader Worker",runtime:"Cloudflare Workers",mode:"paper-trading-only",timestamp:new Date().toISOString()});
+    if(url.pathname==="/api/market/diagnostics")return json(await marketDiagnostics(env));
     if(url.pathname==="/api/market")return json(await getMarket(env));
     if(url.pathname==="/api/news")return json(await getNews());
     if(url.pathname==="/api/analysis"){
