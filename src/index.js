@@ -240,10 +240,19 @@ async function getChart(url){
 }
 
 
-export default {async fetch(request,env){
+export default {async fetch(request,env,ctx){
   const url=new URL(request.url);
   try{
-    if(url.pathname==="/api/chart"&&request.method==="GET")return json(await getChart(url));
+    if(url.pathname==="/api/chart"&&request.method==="GET"){
+      const cacheKey=new Request(url.toString(),{method:"GET"});
+      const edgeCache=caches.default;
+      const cached=await edgeCache.match(cacheKey);
+      if(cached)return cached;
+      const payload=await getChart(url);
+      const response=new Response(JSON.stringify(payload,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"public, max-age=15"}});
+      await edgeCache.put(cacheKey,response.clone());
+      return response;
+    }
     if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
     if(url.pathname==="/api/ai/settings"&&request.method==="POST")return await saveAiSettings(request,env);
     if(url.pathname==="/api/journal"&&request.method==="GET")return json(await paperState(env));
