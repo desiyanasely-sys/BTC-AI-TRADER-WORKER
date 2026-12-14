@@ -24,10 +24,8 @@ function okxRowsToCandles(rows){
 }
 function okxRowsForIndicators(rows){return rows.slice().reverse();}
 async function getLivePrice(){
- const rows=await getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP");
- const price=Number(rows[0]?.last);
- if(!Number.isFinite(price)||price<=0)throw new Error("OKX SWAP ticker did not return a valid BTC-USDT-SWAP price");
- return price;
+ try{const row=await getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT");const p=Number(row.price);if(!Number.isFinite(p)||p<=0)throw new Error("Invalid Binance ticker");return p;}
+ catch(e){const rows=await getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP");const p=Number(rows[0]?.last);if(!Number.isFinite(p)||p<=0)throw new Error("Binance unavailable ("+e.message+"); OKX fallback invalid");return p;}
 }
 function ema(values,period){
   if(values.length<period) return null;
@@ -154,22 +152,16 @@ function analyze(market,news){
   return {engine:"BTC AI Trader decision engine v1.0",generatedAt:new Date().toISOString(),decision,confidence,rule,regime,reason,evidence,counterEvidence,missingData:missing,newsSentiment:dominantNews,newsCounts:sentimentCounts,risk:{mode:"paper-only",liveOrdersEnabled:false,stopLossTakeProfit:"Not configured; no order is created by this analysis endpoint."},disclaimer:"Rule-based explainable baseline, not an autonomous language-model opinion. Signals are not financial advice."};
 }
 async function getMarket(){
- const [tickerR,fundingR,oiR,markR,k15R,k1hR]=await Promise.allSettled([
-  getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP"),
-  getOkxJson("/api/v5/public/funding-rate?instId=BTC-USDT-SWAP"),
-  getOkxJson("/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP"),
-  getOkxJson("/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP"),
-  getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220"),
-  getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220")
- ]);
- const ticker=tickerR.status==="fulfilled"?tickerR.value[0]:null;
- const funding=fundingR.status==="fulfilled"?fundingR.value[0]:null;
- const oi=oiR.status==="fulfilled"?oiR.value[0]:null;
- const mark=markR.status==="fulfilled"?markR.value[0]:null;
- const rows15=k15R.status==="fulfilled"?k15R.value:[],rows1h=k1hR.status==="fulfilled"?k1hR.value:[];
- const last=Number(ticker?.last),open=Number(ticker?.open24h),markPrice=Number(mark?.markPx);
- const fundingRate=Number(funding?.fundingRate);
- return {symbol:"BTC-USDT-SWAP",source:"OKX USDT-margined perpetual public API",capturedAt:new Date().toISOString(),price:Number.isFinite(last)?last:null,change24hPct:Number.isFinite(last)&&Number.isFinite(open)&&open>0?(last-open)/open*100:null,quoteVolume24h:Number(ticker?.volCcy24h)||null,markPrice:Number.isFinite(markPrice)?markPrice:null,fundingRate:Number.isFinite(fundingRate)?fundingRate:null,openInterestContracts:Number(oi?.oi)||null,oiChange24hPct:null,indicators15m:indicators(okxRowsForIndicators(rows15)),indicators1h:indicators(okxRowsForIndicators(rows1h)),availability:{ticker:!!ticker,premiumIndex:!!funding,openInterest:!!oi,oiHistory:false,klines15m:rows15.length>0,klines1h:rows1h.length>0},note:"Market data uses OKX BTC-USDT-SWAP perpetual. OI 24h change is not available from the current endpoint and is left blank rather than estimated."};
+ try{
+  const [t,f,o,c15,c1h]=await Promise.all([getBinanceJson("/fapi/v1/ticker/24hr?symbol=BTCUSDT"),getBinanceJson("/fapi/v1/premiumIndex?symbol=BTCUSDT"),getBinanceJson("/fapi/v1/openInterest?symbol=BTCUSDT"),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220"),getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220")]);
+  const p=Number(t.lastPrice),op=Number(t.openPrice),fr=Number(f.lastFundingRate);
+  return {symbol:"BTCUSDT",source:"Binance USDⓈ-M Futures (primary)",capturedAt:new Date().toISOString(),price:Number.isFinite(p)?p:null,change24hPct:Number.isFinite(p)&&op>0?(p-op)/op*100:null,quoteVolume24h:Number(t.quoteVolume)||null,markPrice:Number(f.markPrice)||null,fundingRate:Number.isFinite(fr)?fr:null,openInterestContracts:Number(o.openInterest)||null,oiChange24hPct:null,indicators15m:indicators(c15),indicators1h:indicators(c1h),availability:{ticker:true,premiumIndex:true,openInterest:true,oiHistory:false,klines15m:c15.length>0,klines1h:c1h.length>0},note:"Binance primary. OI 24h change is left blank until historical OI data is integrated."};
+ }catch(e){
+  const [tR,fR,oR,mR,c15R,c1hR]=await Promise.allSettled([getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/funding-rate?instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220"),getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220")]);
+  const t=tR.status==="fulfilled"?tR.value[0]:null,f=fR.status==="fulfilled"?fR.value[0]:null,o=oR.status==="fulfilled"?oR.value[0]:null,m=mR.status==="fulfilled"?mR.value[0]:null,c15=c15R.status==="fulfilled"?c15R.value:[],c1h=c1hR.status==="fulfilled"?c1hR.value:[];
+  const p=Number(t?.last),op=Number(t?.open24h),mp=Number(m?.markPx),fr=Number(f?.fundingRate);
+  return {symbol:"BTC-USDT-SWAP",source:"OKX fallback; Binance unavailable: "+e.message,capturedAt:new Date().toISOString(),price:Number.isFinite(p)?p:null,change24hPct:Number.isFinite(p)&&op>0?(p-op)/op*100:null,quoteVolume24h:Number(t?.volCcy24h)||null,markPrice:Number.isFinite(mp)?mp:null,fundingRate:Number.isFinite(fr)?fr:null,openInterestContracts:Number(o?.oi)||null,oiChange24hPct:null,indicators15m:indicators(okxRowsForIndicators(c15)),indicators1h:indicators(okxRowsForIndicators(c1h)),availability:{ticker:!!t,premiumIndex:!!f,openInterest:!!o,oiHistory:false,klines15m:c15.length>0,klines1h:c1h.length>0},note:"OKX fallback aktif karena Binance gagal diakses. OI 24h change tidak diestimasi."};
+ }
 }
 
 async function paperState(env){
@@ -231,14 +223,22 @@ async function saveAiSettings(request,env){
 }
 async function getChart(url){
  const map={"1m":"1m","5m":"5m","15m":"15m","1h":"1H","4h":"4H","1d":"1D"};
- const label=map[url.searchParams.get("interval")]?url.searchParams.get("interval"):"15m",bar=map[label];
- const requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
- const rows=await getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar="+bar+"&limit="+limit);
- if(!rows.length)throw new Error("OKX returned no BTC-USDT-SWAP candles for "+label);
- const candles=okxRowsToCandles(rows);
- if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("OKX returned malformed candle data");
- return {symbol:"BTC-USDT-SWAP",market:"OKX USDT Perpetual Swap",interval:label,source:"OKX public market API",candles,capturedAt:new Date().toISOString()};
+ const label=map[url.searchParams.get("interval")]?url.searchParams.get("interval"):"15m",bar=map[label],requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
+ try{
+  const rows=await getBinanceJson("/fapi/v1/klines?symbol=BTCUSDT&interval="+bar+"&limit="+limit);
+  if(!rows.length)throw new Error("No Binance candles for "+label);
+  const candles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
+  if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed Binance candles");
+  return {symbol:"BTCUSDT",market:"Binance USDⓈ-M Futures",interval:label,source:"Binance primary",candles,capturedAt:new Date().toISOString()};
+ }catch(e){
+  const rows=await getOkxJson("/api/v5/market/candles?instId=BTC-USDT-SWAP&bar="+bar+"&limit="+limit);
+  if(!rows.length)throw new Error("Binance unavailable ("+e.message+"); OKX returned no candles");
+  const candles=okxRowsToCandles(rows);
+  if(candles.some(x=>![x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)))throw new Error("Malformed OKX candles");
+  return {symbol:"BTC-USDT-SWAP",market:"OKX USDT Perpetual Swap",interval:label,source:"OKX fallback; Binance unavailable: "+e.message,candles,capturedAt:new Date().toISOString()};
+ }
 }
+
 
 export default {async fetch(request,env){
   const url=new URL(request.url);
