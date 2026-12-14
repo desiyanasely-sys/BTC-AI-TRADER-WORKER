@@ -4,6 +4,7 @@
 <header class="topbar"><a class="brand" href="#chart">₿ BTC AI TRADER</a><div class="top-status"><i></i> PAPER TRADING MODE</div></header>
 <nav class="main-nav" aria-label="Main navigation">
  <button class="nav-btn active" data-page="chart">Live Chart</button>
+ <button class="nav-btn" data-page="rules">RULE</button>
  <button class="nav-btn" data-page="journal">Jurnal</button>
  <button class="nav-btn" data-page="settings">AI Trader</button>
 </nav>
@@ -28,7 +29,51 @@
   <article class="panel"><h2>Market Data Status</h2><p>Worker <b id="worker">Checking</b></p><p>Market feed <b id="feed">Checking</b></p><p id="note" class="muted">Binance public futures data</p><p class="muted">Live exchange orders are disabled.</p></article>
  </section>
 </section>
-<section class="page" id="page-journal">
+
+<section class="page" id="page-rules">
+ <div class="page-heading"><div><small>AI DECISION ENGINE KNOWLEDGE BASE</small><h1>RULE CENTER</h1><p>Empat sumber panduan yang digunakan AI Trader untuk memahami kondisi pasar dan menyusun keputusan.</p></div><span class="tag">DECISION INPUTS</span></div>
+ <nav class="rule-tabs" aria-label="Rule pages">
+  <button class="rule-tab active" data-rule-tab="eight">8 Rule</button>
+  <button class="rule-tab" data-rule-tab="regime">Market Regime</button>
+  <button class="rule-tab" data-rule-tab="telegram">Telegram</button>
+  <button class="rule-tab" data-rule-tab="news">News</button>
+ </nav>
+ <section class="rule-panel active" id="rule-eight">
+  <div class="panel"><div class="panel-heading"><h2>8 Rule Framework</h2><span class="tag">24H DATA</span></div><p>Formula membaca arah perubahan harga 24 jam, arah perubahan Open Interest 24 jam, dan tanda Funding Rate. Chart timeframe lebih kecil hanya menjadi konfirmasi teknikal, bukan pengganti formula.</p>
+   <div class="table-wrap"><table><thead><tr><th>Rule</th><th>Price 24H</th><th>OI 24H</th><th>Funding</th><th>Interpretasi dasar</th></tr></thead><tbody>
+    <tr><td>1</td><td>Naik</td><td>Naik</td><td>Positif</td><td class="bullish">Setup utama LONG</td></tr>
+    <tr><td>2</td><td>Naik</td><td>Naik</td><td>Negatif</td><td>Potensi koreksi sehat / pullback pertama LONG</td></tr>
+    <tr><td>3</td><td>Naik</td><td>Turun</td><td>Positif</td><td>Hindari mengejar LONG</td></tr>
+    <tr><td>4</td><td>Naik</td><td>Turun</td><td>Negatif</td><td>Relief move / short covering perlu diamati</td></tr>
+    <tr><td>5</td><td>Turun</td><td>Turun</td><td>Negatif</td><td>Penurunan dengan posisi keluar / long liquidation</td></tr>
+    <tr><td>6</td><td>Turun</td><td>Turun</td><td>Positif</td><td>Penurunan dengan potensi perubahan tekanan posisi</td></tr>
+    <tr><td>7</td><td>Turun</td><td>Naik</td><td>Negatif</td><td>SHORT pada rebound pertama setelah Rule 8, sesuai struktur siklus</td></tr>
+    <tr><td>8</td><td>Turun</td><td>Naik</td><td>Positif</td><td class="bearish">Setup utama SHORT</td></tr>
+   </tbody></table></div>
+   <div class="rule-notes"><h3>Aturan siklus</h3><ul><li><b>LONG:</b> Rule 2 dapat menjadi pullback pertama. Jika peluang pertama sudah diambil dan harga gagal menembus high sebelumnya lalu kembali ke Rule 2, perlakukan sebagai peringatan. Jangan mengulang LONG kecuali high sebelumnya ditembus.</li><li><b>SHORT:</b> Rule 8 menandai setup SHORT pada pembentukan low baru. Setelah rebound pertama berubah ke Rule 7, cari konfirmasi SHORT. Jika low sebelumnya gagal ditembus setelah peluang pertama, jangan memaksakan SHORT sebelum low itu ditembus kembali.</li><li>Rule yang berpindah atau melompat tetap dicatat sebagai jejak kondisi pasar, bukan dipaksa mengikuti urutan tertentu.</li></ul></div>
+  </div>
+ </section>
+ <section class="rule-panel" id="rule-regime">
+  <div class="panel"><div class="panel-heading"><h2>Market Regime Detection</h2><span class="tag" id="ruleRegimeBadge">LOADING</span></div><p>Regime memberi konteks lingkungan pasar bagi AI, bukan sinyal entry yang berdiri sendiri.</p>
+   <div class="regime-grid"><article><b>BULLISH</b><p>Struktur tren naik; EMA 20 di atas EMA 50 dan EMA 50 di atas EMA 200, disertai perubahan harga 24 jam positif.</p></article><article><b>BEARISH</b><p>Struktur tren turun; EMA 20 di bawah EMA 50 dan EMA 50 di bawah EMA 200, disertai perubahan harga 24 jam negatif.</p></article><article><b>SIDEWAYS</b><p>Harga relatif datar dan EMA 20–50 rapat, menandakan pasar belum memiliki arah tren dominan.</p></article><article><b>TRANSITION / MIXED</b><p>Sinyal tren belum selaras atau pasar sedang berpindah kondisi.</p></article></div>
+   <div class="live-regime"><small>REGIME TERBACA SAAT INI</small><strong id="liveRegime">Menunggu data analisis…</strong><p id="regimeReason">—</p><small id="regimeUpdated">—</small></div>
+  </div>
+ </section>
+ <section class="rule-panel" id="rule-telegram">
+  <div class="panel"><div class="panel-heading"><h2>Telegram Notifications</h2><span class="tag" id="telegramStatus">CHECKING</span></div><p>Telegram menjadi jalur notifikasi sinyal dan peristiwa penting dari AI Trader. Halaman ini hanya memeriksa konfigurasi dan mengirim pesan uji, tidak mengubah aturan bot.</p>
+   <div class="telegram-status"><div><small>BOT CONFIGURATION</small><strong id="telegramConfigured">Memeriksa konfigurasi…</strong></div><div><small>TEST DELIVERY</small><strong id="telegramLastTest">Belum diuji</strong></div></div>
+   <div class="settings-actions"><button id="telegramTest" type="button">Kirim Test Notification</button><span id="telegramMessage" role="status"></span></div>
+   <p class="muted">Pesan uji dikirim ke chat Telegram yang sudah dikonfigurasi sebagai secret di Cloudflare Worker.</p>
+  </div>
+ </section>
+ <section class="rule-panel" id="rule-news">
+  <div class="panel"><div class="panel-heading"><h2>News Intelligence</h2><button class="subtle-btn" id="refreshNews" type="button">Refresh News</button></div><p>Headline dari sumber berita yang tersedia akan diklasifikasikan sebagai Bullish, Bearish, atau Neutral. Sentimen headline adalah filter konteks dan bukan pengganti pembacaan isi berita.</p>
+   <div class="news-summary"><span>Market bias</span><strong id="newsOverall">Loading…</strong><small id="newsMeta">Mengambil feed berita…</small></div>
+   <div id="newsList" class="news-list"><p class="muted">Memuat berita…</p></div>
+  </div>
+ </section>
+</section>
+\n<section class="page" id="page-journal">
  <div class="page-heading"><div><small>PERFORMANCE & HISTORY</small><h1>Trade Journal</h1><p>Semua transaksi simulasi tersimpan di Cloudflare D1.</p></div><span class="tag">PAPER ACCOUNT</span></div>
  <section class="journal-summary">
   <article class="metric-card"><small>AVAILABLE BALANCE</small><strong id="paperBalance">$10,000.00</strong></article>
