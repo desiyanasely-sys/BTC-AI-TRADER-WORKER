@@ -1,1 +1,62 @@
-<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BTC AI Trader</title><link rel="stylesheet" href="/style.css"></head><body><header><b>₿ BTC AI TRADER</b><span>● PAPER TRADING MODE</span></header><main><section class="hero"><div><small>AUTONOMOUS MARKET INTELLIGENCE</small><h1>Bitcoin Trading<br><em>Intelligence</em></h1><p>Market data, regime context, and explainable trade decisions.</p></div><aside><small>BTC / USDT</small><strong id="price">—</strong><span id="change">Loading…</span></aside></section><section class="grid"><article><h2>Market Snapshot</h2><div class="metrics"><div><small>24H CHANGE</small><b id="change24">—</b></div><div><small>OPEN INTEREST</small><b id="oi">—</b></div><div><small>FUNDING RATE</small><b id="funding">—</b></div><div><small>MARK PRICE</small><b id="mark">—</b></div></div><p id="note">Binance public futures data</p></article><article class="decision-panel"><div class="decision-head"><h2>AI Decision Engine</h2><span id="regime" class="tag">ANALYZING</span></div><div class="decision-main"><strong id="decision">WAIT</strong><span id="confidence">Confidence —</span></div><p id="reason">Mengambil data pasar dan menguji kondisi strategi…</p><div class="decision-grid"><div><small>ACTIVE RULE</small><b id="rule">—</b></div><div><small>NEWS BIAS</small><b id="newsBias">—</b></div></div><h3>Evidence</h3><ul id="evidence"><li>Menunggu data…</li></ul><h3>Counter-evidence</h3><ul id="counterEvidence"><li>Menunggu data…</li></ul><p class="muted" id="analysisTime">Analisis belum diperbarui.</p></article><article class="paper-panel"><div class="decision-head"><h2>Paper Trading</h2><span class="tag">SIMULATION ONLY</span></div><div class="paper-balance"><small>AVAILABLE BALANCE</small><strong id="paperBalance">$10,000.00</strong></div><div class="paper-inputs"><label>Position size (USDT)<input id="paperSize" type="number" min="10" step="10" value="500"></label><label>Leverage<input id="paperLeverage" type="number" min="1" max="20" step="1" value="1"></label></div><div class="paper-actions"><button id="paperLong" type="button">Open LONG</button><button id="paperShort" type="button">Open SHORT</button><button id="paperClose" type="button" disabled>Close Position</button></div><div class="paper-position" id="paperPosition">No open paper position.</div><p class="muted" id="paperStatus">Simulasi tersimpan di browser ini.</p></article><article class="paper-panel"><h2>Trade Journal</h2><div class="journal-stats"><div><small>TRADES</small><b id="tradeCount">0</b></div><div><small>WIN RATE</small><b id="winRate">—</b></div><div><small>REALIZED PNL</small><b id="realizedPnl">$0.00</b></div></div><div id="tradeJournal" class="journal-list">Belum ada transaksi.</div></article><article><h2>Latest News</h2><div id="news">Loading RSS…</div></article><article><h2>System Status</h2><p>Worker <b id="worker">Checking</b></p><p>Market feed <b id="feed">Checking</b></p><p>Execution <b>Paper only</b></p><p>Live orders <b>Disabled</b></p></article></section><footer>BTC AI TRADER · Paper trading only</footer></main><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090d16"><title>BTC AI Trader</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header class="topbar"><a class="brand" href="#chart">₿ BTC AI TRADER</a><div class="top-status"><i></i> PAPER TRADING MODE</div></header>
+<nav class="main-nav" aria-label="Main navigation">
+ <button class="nav-btn active" data-page="chart">Live Chart</button>
+ <button class="nav-btn" data-page="journal">Jurnal</button>
+ <button class="nav-btn" data-page="settings">AI Trader</button>
+</nav>
+<main>
+<section class="page active" id="page-chart">
+ <div class="page-heading"><div><small>BTCUSDT · BINANCE FUTURES</small><h1>Live Market</h1><p>Harga dan candlestick diperbarui otomatis dari data publik Binance.</p></div><div class="live-indicator"><i></i> LIVE DATA</div></div>
+ <section class="market-strip">
+  <article class="metric-card"><small>LAST PRICE</small><strong id="price">—</strong><span id="change">—</span></article>
+  <article class="metric-card"><small>24H CHANGE</small><strong id="change24">—</strong></article>
+  <article class="metric-card"><small>OPEN INTEREST</small><strong id="oi">—</strong></article>
+  <article class="metric-card"><small>FUNDING RATE</small><strong id="funding">—</strong></article>
+  <article class="metric-card"><small>MARK PRICE</small><strong id="mark">—</strong></article>
+ </section>
+ <article class="chart-card">
+  <div class="chart-toolbar"><div><h2>BTC / USDT Perpetual</h2><span id="chartStatus">Menghubungkan ke Binance…</span></div><div class="timeframes"><button data-interval="5m">5m</button><button data-interval="15m" class="selected">15m</button><button data-interval="1h">1h</button><button data-interval="4h">4h</button><button data-interval="1d">1D</button></div></div>
+  <div class="chart-legend"><span><i class="up"></i> Bullish candle</span><span><i class="down"></i> Bearish candle</span><span id="lastCandle">Last close —</span></div>
+  <canvas id="btcChart" aria-label="BTC candlestick chart"></canvas>
+  <div class="chart-foot"><span id="chartSource">Source: Binance USDⓈ-M Futures</span><span id="chartUpdated">Waiting for data</span></div>
+ </article>
+ <section class="lower-grid">
+  <article class="panel"><div class="panel-heading"><h2>AI Market Assessment</h2><span class="tag" id="regime">ANALYZING</span></div><div class="signal-line"><strong id="decision">WAIT</strong><span id="confidence">Confidence —</span></div><p id="reason">Menunggu analisis pasar…</p><div class="mini-grid"><div><small>ACTIVE RULE</small><b id="rule">—</b></div><div><small>NEWS BIAS</small><b id="newsBias">—</b></div></div></article>
+  <article class="panel"><h2>Market Data Status</h2><p>Worker <b id="worker">Checking</b></p><p>Market feed <b id="feed">Checking</b></p><p id="note" class="muted">Binance public futures data</p><p class="muted">Live exchange orders are disabled.</p></article>
+ </section>
+</section>
+<section class="page" id="page-journal">
+ <div class="page-heading"><div><small>PERFORMANCE & HISTORY</small><h1>Trade Journal</h1><p>Semua transaksi simulasi tersimpan di Cloudflare D1.</p></div><span class="tag">PAPER ACCOUNT</span></div>
+ <section class="journal-summary">
+  <article class="metric-card"><small>AVAILABLE BALANCE</small><strong id="paperBalance">$10,000.00</strong></article>
+  <article class="metric-card"><small>TOTAL CLOSED TRADES</small><strong id="tradeCount">0</strong></article>
+  <article class="metric-card"><small>WIN RATE</small><strong id="winRate">—</strong></article>
+  <article class="metric-card"><small>REALIZED PNL</small><strong id="realizedPnl">$0.00</strong></article>
+ </section>
+ <article class="panel position-panel"><div class="panel-heading"><h2>Open Paper Position</h2><span class="tag">SIMULATION ONLY</span></div><div id="paperPosition">No open paper position.</div>
+  <div class="paper-controls"><label>Margin (USDT)<input id="paperSize" type="number" min="10" step="10" value="500"></label><label>Leverage<input id="paperLeverage" type="number" min="1" max="20" step="1" value="1"></label><div class="paper-buttons"><button id="paperLong" class="long-btn" type="button">Open LONG</button><button id="paperShort" class="short-btn" type="button">Open SHORT</button><button id="paperClose" type="button" disabled>Close Position</button></div></div>
+  <p class="muted" id="paperStatus">Paper trading tidak mengirim order ke exchange.</p>
+ </article>
+ <article class="panel"><div class="panel-heading"><h2>Closed Trade History</h2><button id="refreshJournal" class="subtle-btn" type="button">Refresh</button></div><div class="table-wrap"><table><thead><tr><th>Waktu tutup</th><th>Arah</th><th>Entry</th><th>Exit</th><th>Margin</th><th>Leverage</th><th>Realized PnL</th></tr></thead><tbody id="tradeJournal"><tr><td colspan="7">Belum ada transaksi.</td></tr></tbody></table></div></article>
+</section>
+<section class="page" id="page-settings">
+ <div class="page-heading"><div><small>STRATEGY CONTROL CENTER</small><h1>AI Trader Settings</h1><p>Atur batasan dan mode kerja mesin analisis. Perubahan disimpan di Cloudflare D1.</p></div><span class="tag">PAPER ONLY</span></div>
+ <div class="settings-layout">
+  <article class="panel settings-main"><div class="panel-heading"><h2>Engine Configuration</h2><span id="settingsState" class="muted">Loading settings…</span></div>
+   <label class="setting-toggle"><span><b>AI Trader Enabled</b><small>Aktifkan atau hentikan rekomendasi engine.</small></span><input id="aiEnabled" type="checkbox" checked></label>
+   <div class="setting-row"><label for="aiMode"><b>Operating mode</b><small>Mode autonomous hanya berlaku untuk simulasi paper trading.</small></label><select id="aiMode"><option value="assisted">Assisted — AI memberi sinyal, pengguna mengonfirmasi</option><option value="autonomous-paper">Autonomous Paper — AI boleh mengeksekusi simulasi</option></select></div>
+   <div class="setting-row"><div><b>Allowed directions</b><small>Arah posisi yang boleh direkomendasikan engine.</small></div><div class="check-options"><label><input id="allowLong" type="checkbox" checked> LONG</label><label><input id="allowShort" type="checkbox" checked> SHORT</label></div></div>
+   <div class="setting-row"><label for="minConfidence"><b>Minimum confidence</b><small>Keputusan di bawah nilai ini ditahan menjadi WAIT.</small></label><div class="range-control"><input id="minConfidence" type="range" min="0" max="100" step="5" value="70"><output id="confidenceValue">70%</output></div></div>
+   <div class="setting-row"><label for="maxLeverage"><b>Maximum paper leverage</b><small>Batas leverage yang tersedia di halaman jurnal.</small></label><select id="maxLeverage"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option><option>20</option></select></div>
+   <div class="setting-row"><label for="riskPct"><b>Risk per trade (%)</b><small>Parameter risiko untuk tahap pengembangan risk engine.</small></label><input id="riskPct" type="number" min="0.1" max="10" step="0.1" value="1"></div>
+   <label class="setting-toggle"><span><b>Require news confirmation</b><small>Gunakan sentimen berita sebagai filter tambahan.</small></span><input id="requireNews" type="checkbox" checked></label>
+   <div class="settings-actions"><button id="saveSettings" type="button">Save AI Settings</button><span id="saveMessage" role="status"></span></div>
+  </article>
+  <aside class="panel"><h2>AI Engine Notes</h2><ul class="notes-list"><li>Market regime dan indikator teknikal menjadi bahan evaluasi, bukan jaminan arah harga.</li><li>AI dapat memberi WAIT ketika data penting belum tersedia.</li><li>Pengaturan ini membatasi sinyal. Pengaturan ini belum mengizinkan order sungguhan.</li><li>Mode Autonomous Paper belum menjalankan transaksi otomatis sampai risk engine dan scheduler selesai dibangun.</li></ul><div class="safety-note"><b>Execution safety</b><p>Live trading: OFF</p><p>Exchange API keys: Not connected</p><p>Paper account: Cloudflare D1</p></div></aside>
+ </div>
+</section>
+<footer>BTC AI TRADER · Binance public market data · Paper trading only</footer>
+</main><script src="/app.js"></script></body></html>
