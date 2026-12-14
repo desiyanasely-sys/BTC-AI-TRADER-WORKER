@@ -264,6 +264,16 @@ async function getMarket(env){
   if(result.status==="fulfilled")okx[key]=result.value;
   else diagnostics["okx"+key[0].toUpperCase()+key.slice(1)]=String(result.reason?.message||result.reason);
  });
+ let bybitOi=[];
+ const binanceOiPre=summarizeOiHistory(binance.oiHistory||[],"sumOpenInterest","timestamp");
+ const okxOiPre=summarizeOiHistory(okx.oiHistory||[],"oiCcy","ts");
+ if(!binanceOiPre.complete&&!okxOiPre.complete){
+  try{
+   const payload=await getJson("https://api.bybit.com/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1h&limit=200");
+   if(Number(payload.retCode)!==0)throw new Error("Bybit API "+payload.retCode+": "+payload.retMsg);
+   bybitOi=Array.isArray(payload.result?.list)?payload.result.list:[];
+  }catch(error){diagnostics.bybitOiHistory=String(error.message||error);}
+ }
  const t=binance.ticker||okx.ticker?.[0]||null;
  const f=binance.funding||okx.funding?.[0]||null;
  const o=binance.openInterest||okx.openInterest?.[0]||null;
@@ -274,8 +284,9 @@ async function getMarket(env){
  const oiRows=binance.oiHistory||[];
  const binanceOi=summarizeOiHistory(oiRows,"sumOpenInterest","timestamp");
  const okxOi=summarizeOiHistory(okx.oiHistory||[],"oiCcy","ts");
- const oiPrimary=binanceOi.complete?binanceOi:okxOi.complete?okxOi:binanceOi.points?binanceOi:okxOi;
- const oiSource=binanceOi.complete?"Binance":okxOi.complete?"OKX":binanceOi.points?"Binance":"OKX";
+ const bybitOiSummary=summarizeOiHistory(bybitOi,"openInterest","timestamp");
+ const oiPrimary=binanceOi.complete?binanceOi:bybitOiSummary.complete?bybitOiSummary:okxOi.complete?okxOi:binanceOi.points?binanceOi:bybitOiSummary.points?bybitOiSummary:okxOi;
+ const oiSource=binanceOi.complete?"Binance":bybitOiSummary.complete?"Bybit":okxOi.complete?"OKX":binanceOi.points?"Binance":bybitOiSummary.points?"Bybit":"OKX";
  const c15=binance.candles15m||okx.candles15m||[];
  const c1h=binance.candles1h||okx.candles1h||[];
  const c15IsBinance=!!binance.candles15m,c1hIsBinance=!!binance.candles1h;
@@ -293,7 +304,7 @@ async function getMarket(env){
   fundingRate:Number.isFinite(fr)?fr:null,
   openInterestContracts:Number(binance.openInterest?.openInterest??okx.openInterest?.[0]?.oi)||null,
   oiChange24hPct:oiPrimary.complete?oiPrimary.change24hPct:null,
-  oiHistory:{...oiPrimary,period:"1h",source:oiSource,binance:binanceOi,okx:okxOi},
+  oiHistory:{...oiPrimary,period:"1h",source:oiSource,binance:binanceOi,bybit:bybitOiSummary,okx:okxOi},
   crossVenue:{
    binance:{available:!!binance.ticker,price:Number(binance.ticker?.lastPrice)||null,oiHistory:binanceOi},
    okx:{available:!!okx.ticker?.[0],price:Number(okx.ticker?.[0]?.last)||null,oiHistory:okxOi}
