@@ -241,12 +241,13 @@ function analyze(market,news){
 async function getMarket(env){
  const diagnostics={};
  const paths=[["ticker","/v5/market/tickers?category=linear&symbol=BTCUSDT"],["candles15m","/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=220"],["candles1h","/v5/market/kline?category=linear&symbol=BTCUSDT&interval=60&limit=220"],["oiHistory","/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1h&limit=200"]];
- const results=await Promise.allSettled(paths.map(([,p])=>getBybitJson(p))),b={};
+ const bounded=(promise,label,ms=8500)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+" timed out after "+ms+"ms")),ms))]);
+ const results=await Promise.allSettled(paths.map(([key,p])=>bounded(getBybitJson(p),"Bybit "+key))),b={};
  paths.forEach(([k],i)=>{if(results[i].status==="fulfilled")b[k]=k==="ticker"?(results[i].value.list||[])[0]||null:results[i].value.list||[];else diagnostics["bybit_"+k]=String(results[i].reason?.message||results[i].reason);});
  const oiB=summarizeOiHistory(b.oiHistory||[],"openInterest","timestamp");
  const needs={ticker:!b.ticker,funding:!b.ticker?.fundingRate,openInterest:!b.ticker?.openInterest,markPrice:!b.ticker?.markPrice,oiHistory:!oiB.complete,candles15m:!b.candles15m?.length,candles1h:!b.candles1h?.length};
  const op={ticker:"/api/v5/market/ticker?instId=BTC-USDT-SWAP",funding:"/api/v5/public/funding-rate?instId=BTC-USDT-SWAP",openInterest:"/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP",markPrice:"/api/v5/public/mark-price?instType=SWAP&instId=BTC-USDT-SWAP",oiHistory:"/api/v5/rubik/stat/contracts/open-interest-history?instId=BTC-USDT-SWAP&period=1H&limit=100",candles15m:"/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=220",candles1h:"/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=220"};
- const keys=Object.keys(op).filter(k=>needs[k]),os=await Promise.allSettled(keys.map(k=>getOkxJson(op[k]))),o={};
+ const keys=Object.keys(op).filter(k=>needs[k]),os=await Promise.allSettled(keys.map(k=>bounded(getOkxJson(op[k]),"OKX "+k,8500))),o={};
  keys.forEach((k,i)=>{if(os[i].status==="fulfilled")o[k]=os[i].value;else diagnostics["okx_"+k]=String(os[i].reason?.message||os[i].reason);});
  const t=b.ticker,ot=o.ticker?.[0],fund=o.funding?.[0],open=o.openInterest?.[0],mark=o.markPrice?.[0];
  const price=Number(t?.lastPrice??ot?.last),prev=Number(t?.prevPrice24h??ot?.open24h),fr=Number(t?.fundingRate??fund?.fundingRate),oi=Number(t?.openInterest??open?.oi),mp=Number(t?.markPrice??mark?.markPx);
