@@ -7,6 +7,7 @@
  <button class="nav-btn" data-page="journal">Jurnal</button>
  <button class="nav-btn" data-page="settings">AI Trader</button>
  <button class="nav-btn" data-page="core">AI CORE</button>
+ <button class="nav-btn" data-page="learning">Learning Center</button>
 </nav>
 <main>
 <section class="page active" id="page-chart">
@@ -44,6 +45,21 @@
   <p class="muted" id="paperStatus">Paper trading tidak mengirim order ke exchange. Setiap posisi menyimpan alasan dan evaluasi hasil.</p>
  </article>
  <article class="panel"><div class="panel-heading"><h2>Closed Trade History</h2><div><button id="downloadKnowledgeBackup" class="subtle-btn" type="button">Download GPT Sol Backup</button> <button id="refreshJournal" class="subtle-btn" type="button">Refresh</button></div></div><div class="table-wrap"><table><thead><tr><th>Waktu tutup</th><th>Arah</th><th>Entry</th><th>Exit</th><th>Margin</th><th>Leverage</th><th>Realized PnL</th></tr></thead><tbody id="tradeJournal"><tr><td colspan="7">Belum ada transaksi.</td></tr></tbody></table></div></article>
+</section>
+<section class="page" id="page-learning">
+ <div class="page-heading"><div><small>GPT SOL · CONTINUOUS IMPROVEMENT</small><h1>Learning Center</h1><p>Jejak prediksi, hasil paper trading, pelajaran, dan eksperimen strategi GPT Sol.</p></div><button id="refreshLearning" class="subtle-btn" type="button">Refresh Data</button></div>
+ <section class="journal-summary learning-summary">
+  <article class="metric-card"><small>AI DECISIONS</small><strong id="learnDecisions">—</strong></article>
+  <article class="metric-card"><small>LEARNING LOGS</small><strong id="learnLogs">—</strong></article>
+  <article class="metric-card"><small>CLOSED PAPER TRADES</small><strong id="learnTrades">—</strong></article>
+  <article class="metric-card"><small>WIN RATE</small><strong id="learnWinRate">—</strong></article>
+  <article class="metric-card"><small>REALIZED PNL</small><strong id="learnPnl">—</strong></article>
+  <article class="metric-card"><small>EXPERIMENTS</small><strong id="learnExperiments">—</strong></article>
+ </section>
+ <article class="panel"><div class="panel-heading"><h2>Strategy Experiments</h2><span class="tag">RESEARCH</span></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Experiment</th><th>Hypothesis</th><th>Status</th><th>Conclusion / Next Action</th></tr></thead><tbody id="learningExperiments"><tr><td colspan="5">Memuat eksperimen…</td></tr></tbody></table></div></article>
+ <article class="panel"><div class="panel-heading"><h2>Learning Log</h2><span class="tag">FORECAST · TRADE CLOSED</span></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Market Bias</th><th>Confidence</th><th>Lesson</th><th>Next Experiment</th></tr></thead><tbody id="learningLogs"><tr><td colspan="6">Memuat catatan…</td></tr></tbody></table></div></article>
+ <article class="panel"><div class="panel-heading"><h2>Recent AI Decisions</h2><span class="tag">FORECAST HISTORY</span></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Decision</th><th>Confidence</th><th>Reason</th></tr></thead><tbody id="learningDecisions"><tr><td colspan="4">Memuat keputusan…</td></tr></tbody></table></div></article>
+ <p class="muted" id="learningStatus">Data dibaca langsung dari Cloudflare D1. Metrik akurasi arah belum tersedia sampai prediksi dievaluasi setelah horizon waktunya selesai.</p>
 </section>
 <section class="page" id="page-settings">
  <div class="page-heading"><div><small>STRATEGY CONTROL CENTER</small><h1>AI Trader Settings</h1><p>Atur batasan dan mode kerja mesin analisis. Perubahan disimpan di Cloudflare D1.</p></div><span class="tag">PAPER ONLY</span></div>
