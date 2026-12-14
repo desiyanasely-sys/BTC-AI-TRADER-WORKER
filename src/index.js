@@ -3,7 +3,7 @@ const json = (value,status=200) => new Response(JSON.stringify(value,null,2),{st
 const BINANCE = "https://fapi.binance.com";
 
 async function getJson(url){
-  const response=await fetch(url,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0","accept":"application/json"},cf:{cacheTtl:10}});
+  const response=await fetch(url,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0","accept":"application/json"},cf:{cacheTtl:10},signal:AbortSignal.timeout(7000)});
   const raw=await response.text();
   if(!response.ok) throw new Error("Upstream HTTP "+response.status+" at "+new URL(url).hostname+": "+raw.slice(0,180));
   try{return JSON.parse(raw);}catch{throw new Error("Invalid JSON from "+new URL(url).hostname+": "+raw.slice(0,180));}
