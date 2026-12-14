@@ -305,7 +305,8 @@ async function getMarket(env){
  const oiSource=binanceOi.complete?"Binance":bybitOiSummary.complete?"Bybit":okxOi.complete?"OKX":binanceOi.points?"Binance":bybitOiSummary.points?"Bybit":"OKX";
  const c15=binance.candles15m||okx.candles15m||bybitCandles15m;
  const c1h=binance.candles1h||okx.candles1h||bybitCandles1h;
- const c15IsBinance=!!binance.candles15m,c1hIsBinance=!!binance.candles1h;\n const c15IsBybit=!binance.candles15m&&!okx.candles15m&&bybitCandles15m.length>0,c1hIsBybit=!binance.candles1h&&!okx.candles1h&&bybitCandles1h.length>0;
+ const c15IsBinance=!!binance.candles15m,c1hIsBinance=!!binance.candles1h;
+ const c15IsBybit=!binance.candles15m&&!okx.candles15m&&bybitCandles15m.length>0,c1hIsBybit=!binance.candles1h&&!okx.candles1h&&bybitCandles1h.length>0;
  const tickerIsBinance=!!binance.ticker,fundingIsBinance=!!binance.funding,oiIsBinance=!!binance.openInterest;
  const coreReady=Number.isFinite(p)&&p>0&&Number.isFinite(fr)&&!!o;
  const sourceParts=[tickerIsBinance&&"price Binance",fundingIsBinance&&"funding Binance",oiIsBinance&&"open interest Binance",!tickerIsBinance&&!!okx.ticker&&"price OKX fallback",!fundingIsBinance&&!!okx.funding&&"funding OKX fallback",!oiIsBinance&&!bybitOiSummary.complete&&!!okx.openInterest&&"open interest OKX fallback",bybitTicker&&"price/funding/OI Bybit fallback",c15IsBybit&&"15m candles Bybit",c1hIsBybit&&"1h candles Bybit"].filter(Boolean);
