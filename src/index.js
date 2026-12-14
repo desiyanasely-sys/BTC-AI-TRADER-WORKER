@@ -187,9 +187,38 @@ async function paperClose(env){
  return json(await paperState(env));
 }
 
+
+async function readAiSettings(env){
+ const row=await env.DB.prepare("SELECT enabled,mode,allowed_directions,min_confidence,max_leverage,risk_per_trade_pct,require_news_confirmation,updated_at FROM ai_settings WHERE id=1").first();
+ return {enabled:Boolean(row?.enabled??1),mode:row?.mode??"assisted",allowedDirections:(row?.allowed_directions??"LONG,SHORT").split(","),minConfidence:Number(row?.min_confidence??70),maxLeverage:Number(row?.max_leverage??3),riskPerTradePct:Number(row?.risk_per_trade_pct??1),requireNewsConfirmation:Boolean(row?.require_news_confirmation??1),updatedAt:row?.updated_at??null};
+}
+async function saveAiSettings(request,env){
+ const body=await request.json();
+ const enabled=body.enabled===true?1:body.enabled===false?0:null;
+ const mode=["assisted","autonomous-paper"].includes(body.mode)?body.mode:null;
+ const directions=Array.isArray(body.allowedDirections)?body.allowedDirections.filter(x=>["LONG","SHORT"].includes(x)):null;
+ const minConfidence=Number(body.minConfidence),maxLeverage=Number(body.maxLeverage),risk=Number(body.riskPerTradePct);
+ const news=body.requireNewsConfirmation===true?1:body.requireNewsConfirmation===false?0:null;
+ if(enabled===null||!mode||!directions||directions.length===0||!Number.isInteger(minConfidence)||minConfidence<0||minConfidence>100||!Number.isInteger(maxLeverage)||maxLeverage<1||maxLeverage>20||!Number.isFinite(risk)||risk<=0||risk>10||news===null)return json({error:"Invalid AI settings."},400);
+ const now=new Date().toISOString();
+ await env.DB.prepare("UPDATE ai_settings SET enabled=?,mode=?,allowed_directions=?,min_confidence=?,max_leverage=?,risk_per_trade_pct=?,require_news_confirmation=?,updated_at=? WHERE id=1").bind(enabled,mode,directions.join(","),minConfidence,maxLeverage,risk,news,now).run();
+ return json(await readAiSettings(env));
+}
+async function getChart(url){
+ const allowed=["1m","5m","15m","1h","4h","1d"];
+ const interval=allowed.includes(url.searchParams.get("interval"))?url.searchParams.get("interval"):"15m";
+ const requested=Number(url.searchParams.get("limit")||160),limit=Math.min(300,Math.max(50,Number.isInteger(requested)?requested:160));
+ const rows=await getJson(BINANCE+"/fapi/v1/klines?symbol=BTCUSDT&interval="+interval+"&limit="+limit);
+ return {symbol:"BTCUSDT",interval,source:"Binance USDⓈ-M Futures",candles:rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])})),capturedAt:new Date().toISOString()};
+}
+
 export default {async fetch(request,env){
   const url=new URL(request.url);
   try{
+    if(url.pathname==="/api/chart"&&request.method==="GET")return json(await getChart(url));
+    if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
+    if(url.pathname==="/api/ai/settings"&&request.method==="POST")return await saveAiSettings(request,env);
+    if(url.pathname==="/api/journal"&&request.method==="GET")return json(await paperState(env));
     if(url.pathname==="/api/paper/state"&&request.method==="GET")return json(await paperState(env));
     if(url.pathname==="/api/paper/open"&&request.method==="POST")return await paperOpen(request,env);
     if(url.pathname==="/api/paper/close"&&request.method==="POST")return await paperClose(env);
@@ -197,8 +226,11 @@ export default {async fetch(request,env){
     if(url.pathname==="/api/market")return json(await getMarket());
     if(url.pathname==="/api/news")return json(await getNews());
     if(url.pathname==="/api/analysis"){
-      const [market,news]=await Promise.all([getMarket(),getNews()]);
-      return json({market,analysis:analyze(market,news)});
+      const [market,news,settings]=await Promise.all([getMarket(),getNews(),readAiSettings(env)]);
+      const analysis=analyze(market,news);
+      if(!settings.enabled||!settings.allowedDirections.includes(analysis.decision)||analysis.confidence<settings.minConfidence){if(analysis.decision!=="WAIT")analysis.counterEvidence.push("Keputusan ditahan oleh konfigurasi AI Trader.");analysis.decision="WAIT";}
+      analysis.settingsApplied={enabled:settings.enabled,mode:settings.mode,minConfidence:settings.minConfidence,allowedDirections:settings.allowedDirections};
+      return json({market,analysis,settings});
     }
     if(url.pathname==="/api/telegram/test"&&request.method==="POST"){
       if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"Telegram secrets not configured"},400);
