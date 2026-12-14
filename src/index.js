@@ -270,54 +270,64 @@ async function getMarket(env){
   if(result.status==="fulfilled")okx[key]=result.value;
   else diagnostics["okx"+key[0].toUpperCase()+key.slice(1)]=String(result.reason?.message||result.reason);
  });
- let bybitOi=[];
+ let bybitOi=[],bybitTicker=null,bybitCandles15m=[],bybitCandles1h=[];
  const binanceOiPre=summarizeOiHistory(binance.oiHistory||[],"sumOpenInterest","timestamp");
  const okxOiPre=summarizeOiHistory(okx.oiHistory||[],"oiCcy","ts");
- if(!binanceOiPre.complete&&!okxOiPre.complete){
-  try{
-   const payload=await getJson("https://api.bybit.com/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1h&limit=200");
-   if(Number(payload.retCode)!==0)throw new Error("Bybit API "+payload.retCode+": "+payload.retMsg);
-   bybitOi=Array.isArray(payload.result?.list)?payload.result.list:[];
-  }catch(error){diagnostics.bybitOiHistory=String(error.message||error);}
- }
- const t=binance.ticker||okx.ticker?.[0]||null;
- const f=binance.funding||okx.funding?.[0]||null;
- const o=binance.openInterest||okx.openInterest?.[0]||null;
+ const bybitRequests=[];
+ if(!binance.ticker&&!okx.ticker)bybitRequests.push(["ticker","https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT"]);
+ if(!binance.candles15m&&!okx.candles15m)bybitRequests.push(["candles15m","https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=220"]);
+ if(!binance.candles1h&&!okx.candles1h)bybitRequests.push(["candles1h","https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=60&limit=220"]);
+ if(!binanceOiPre.complete&&!okxOiPre.complete)bybitRequests.push(["oiHistory","https://api.bybit.com/v5/market/open-interest?category=linear&symbol=BTCUSDT&intervalTime=1h&limit=200"]);
+ const bybitResults=await Promise.allSettled(bybitRequests.map(([,url])=>getJson(url)));
+ bybitRequests.forEach(([key],i)=>{
+  const result=bybitResults[i];
+  if(result.status!=="fulfilled"){diagnostics["bybit"+key[0].toUpperCase()+key.slice(1)]=String(result.reason?.message||result.reason);return;}
+  const payload=result.value;
+  if(Number(payload.retCode)!==0){diagnostics["bybit"+key[0].toUpperCase()+key.slice(1)]="Bybit API "+payload.retCode+": "+payload.retMsg;return;}
+  const rows=payload.result?.list||[];
+  if(key==="ticker")bybitTicker=rows[0]||null;
+  if(key==="candles15m")bybitCandles15m=rows.slice().reverse();
+  if(key==="candles1h")bybitCandles1h=rows.slice().reverse();
+  if(key==="oiHistory")bybitOi=rows;
+ });
+ const t=binance.ticker||okx.ticker?.[0]||bybitTicker||null;
+ const f=binance.funding||okx.funding?.[0]||bybitTicker||null;
+ const o=binance.openInterest||okx.openInterest?.[0]||bybitTicker||null;
  const mark=okx.markPrice?.[0]||null;
- const p=Number(binance.ticker?.lastPrice??okx.ticker?.[0]?.last);
- const op=Number(binance.ticker?.openPrice??okx.ticker?.[0]?.open24h);
- const fr=Number(binance.funding?.lastFundingRate??okx.funding?.[0]?.fundingRate);
+ const p=Number(binance.ticker?.lastPrice??okx.ticker?.[0]?.last??bybitTicker?.lastPrice);
+ const op=Number(binance.ticker?.openPrice??okx.ticker?.[0]?.open24h??bybitTicker?.prevPrice24h);
+ const fr=Number(binance.funding?.lastFundingRate??okx.funding?.[0]?.fundingRate??bybitTicker?.fundingRate);
  const oiRows=binance.oiHistory||[];
  const binanceOi=summarizeOiHistory(oiRows,"sumOpenInterest","timestamp");
  const okxOi=summarizeOiHistory(okx.oiHistory||[],"oiCcy","ts");
  const bybitOiSummary=summarizeOiHistory(bybitOi,"openInterest","timestamp");
  const oiPrimary=binanceOi.complete?binanceOi:bybitOiSummary.complete?bybitOiSummary:okxOi.complete?okxOi:binanceOi.points?binanceOi:bybitOiSummary.points?bybitOiSummary:okxOi;
  const oiSource=binanceOi.complete?"Binance":bybitOiSummary.complete?"Bybit":okxOi.complete?"OKX":binanceOi.points?"Binance":bybitOiSummary.points?"Bybit":"OKX";
- const c15=binance.candles15m||okx.candles15m||[];
- const c1h=binance.candles1h||okx.candles1h||[];
- const c15IsBinance=!!binance.candles15m,c1hIsBinance=!!binance.candles1h;
+ const c15=binance.candles15m||okx.candles15m||bybitCandles15m;
+ const c1h=binance.candles1h||okx.candles1h||bybitCandles1h;
+ const c15IsBinance=!!binance.candles15m,c1hIsBinance=!!binance.candles1h;\n const c15IsBybit=!binance.candles15m&&!okx.candles15m&&bybitCandles15m.length>0,c1hIsBybit=!binance.candles1h&&!okx.candles1h&&bybitCandles1h.length>0;
  const tickerIsBinance=!!binance.ticker,fundingIsBinance=!!binance.funding,oiIsBinance=!!binance.openInterest;
  const coreReady=Number.isFinite(p)&&p>0&&Number.isFinite(fr)&&!!o;
- const sourceParts=[tickerIsBinance&&"price Binance",fundingIsBinance&&"funding Binance",oiIsBinance&&"open interest Binance",!tickerIsBinance&&"price OKX fallback",!fundingIsBinance&&"funding OKX fallback",!oiIsBinance&&"open interest OKX fallback"].filter(Boolean);
+ const sourceParts=[tickerIsBinance&&"price Binance",fundingIsBinance&&"funding Binance",oiIsBinance&&"open interest Binance",!tickerIsBinance&&!!okx.ticker&&"price OKX fallback",!fundingIsBinance&&!!okx.funding&&"funding OKX fallback",!oiIsBinance&&!bybitOiSummary.complete&&!!okx.openInterest&&"open interest OKX fallback",bybitTicker&&"price/funding/OI Bybit fallback",c15IsBybit&&"15m candles Bybit",c1hIsBybit&&"1h candles Bybit"].filter(Boolean);
  return {
   symbol:tickerIsBinance?"BTCUSDT":"BTC-USDT-SWAP",
   source:sourceParts.join(" · ")||"Multi-source fallback",
   capturedAt:new Date().toISOString(),
   price:Number.isFinite(p)?p:null,
   change24hPct:Number.isFinite(p)&&Number.isFinite(op)&&op>0?(p-op)/op*100:null,
-  quoteVolume24h:Number(binance.ticker?.quoteVolume??okx.ticker?.[0]?.volCcy24h)||null,
-  markPrice:Number(binance.funding?.markPrice??mark?.markPx)||null,
+  quoteVolume24h:Number(binance.ticker?.quoteVolume??okx.ticker?.[0]?.volCcy24h??bybitTicker?.turnover24h)||null,
+  markPrice:Number(binance.funding?.markPrice??mark?.markPx??bybitTicker?.markPrice)||null,
   fundingRate:Number.isFinite(fr)?fr:null,
-  openInterestContracts:Number(binance.openInterest?.openInterest??okx.openInterest?.[0]?.oi)||null,
+  openInterestContracts:Number(binance.openInterest?.openInterest??okx.openInterest?.[0]?.oi??bybitTicker?.openInterest)||null,
   oiChange24hPct:oiPrimary.complete?oiPrimary.change24hPct:null,
   oiHistory:{...oiPrimary,period:"1h",source:oiSource,binance:binanceOi,bybit:bybitOiSummary,okx:okxOi},
   crossVenue:{
    binance:{available:!!binance.ticker,price:Number(binance.ticker?.lastPrice)||null,oiHistory:binanceOi},
    okx:{available:!!okx.ticker?.[0],price:Number(okx.ticker?.[0]?.last)||null,oiHistory:okxOi}
   },
-  marketStructure:marketStructure(c15IsBinance?c15:okxRowsForIndicators(c15)),
-  indicators15m:indicators(c15IsBinance?c15:okxRowsForIndicators(c15)),
-  indicators1h:indicators(c1hIsBinance?c1h:okxRowsForIndicators(c1h)),
+  marketStructure:marketStructure(c15IsBinance||c15IsBybit?c15:okxRowsForIndicators(c15)),
+  indicators15m:indicators(c15IsBinance||c15IsBybit?c15:okxRowsForIndicators(c15)),
+  indicators1h:indicators(c1hIsBinance||c1hIsBybit?c1h:okxRowsForIndicators(c1h)),
   availability:{
    ticker:!!t,fundingRate:Number.isFinite(fr),openInterest:!!o,
    oiHistory:!!oiPrimary.complete,oiCrossVenue:!!(binanceOi.complete&&okxOi.complete),
