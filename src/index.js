@@ -199,6 +199,26 @@ async function getTelegramSignals(){
  const feed=await feedResponse.json(),events=Array.isArray(feed.events)?feed.events:[];
  return {connected:true,source:"BTC Intelligence Trade · existing Telegram signal bot",count:events.length,events,updatedAt:new Date().toISOString(),usage:"Analysis input only; not an automatic entry instruction."};
 }
+async function runAiBrain(env){
+ if(!env.AI||typeof env.AI.run!=="function")return json({error:"Workers AI binding belum tersedia pada Worker deployment."},503);
+ const [market,news,telegram,mission,settings,paper]=await Promise.all([getMarket(),getNews(),getTelegramSignals(),readAiMission(env),readAiSettings(env),paperState(env)]);
+ const baseline=analyze(market,news);
+ const input={timestamp:new Date().toISOString(),market,news,telegram,baseline,mission:mission.command||null,paperAccount:{balance:paper.balance,openPosition:paper.position?{side:paper.position.side,entryPrice:paper.position.entry_price,margin:paper.position.margin,leverage:paper.position.leverage}:null},settings:{allowedDirections:settings.allowedDirections,minConfidence:settings.minConfidence,maxLeverage:settings.maxLeverage,riskPerTradePct:settings.riskPerTradePct}};
+ const system="You are the decision intelligence of BTC AI Trader. Analyze the supplied data independently. Four inputs are 8 Rule, Market Regime, Telegram signals, and News; they are evidence, not mandatory entry commands. You may combine, weigh, challenge, or temporarily ignore any input if its data is stale, incomplete, or contradictory. You may choose LONG, SHORT, or WAIT. Never invent market data or facts. Always state a clear rationale, supporting evidence, counter-evidence, missing data, invalidation/failure scenario, and what should be evaluated after closure. A challenge/mission is a target, never a guarantee or command to force a trade. Prefer WAIT when evidence or risk is inadequate. This system is PAPER TRADING ONLY: never imply live orders. Do not exceed maxLeverage or riskPerTradePct from settings. If proposing an entry, propose marginPct of current paper balance and leverage within those limits; no entry should be recommended when no valid setup exists. Return ONLY valid JSON with keys: decision (LONG|SHORT|WAIT), confidence (integer 0-100), reason (string), evidence (string array), counterEvidence (string array), missingData (string array), invalidation (string), suggestedMarginPct (number 0-100), suggestedLeverage (integer), strategyIdea (string), evaluationPlan (string), missionAssessment (string).";
+ const response=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:system},{role:"user",content:"Analyze this BTC trading snapshot and return the required JSON only:\n"+JSON.stringify(input)}],max_tokens:1200,temperature:0.2});
+ const raw=String(response?.response??response?.result?.response??"").trim();
+ const match=raw.match(/\{[\s\S]*\}/);
+ if(!match)throw new Error("AI model returned no valid JSON object: "+raw.slice(0,300));
+ let decision;try{decision=JSON.parse(match[0]);}catch{throw new Error("AI model returned malformed JSON: "+raw.slice(0,300));}
+ if(!["LONG","SHORT","WAIT"].includes(decision.decision))throw new Error("AI returned an invalid decision.");
+ decision.confidence=Math.max(0,Math.min(100,Math.round(Number(decision.confidence)||0)));
+ decision.suggestedLeverage=Math.max(1,Math.min(settings.maxLeverage,Math.round(Number(decision.suggestedLeverage)||1)));
+ decision.suggestedMarginPct=Math.max(0,Math.min(settings.riskPerTradePct,Number(decision.suggestedMarginPct)||0));
+ if(decision.decision!=="WAIT"&&(!settings.enabled||!settings.allowedDirections.includes(decision.decision)||decision.confidence<settings.minConfidence)){decision.counterEvidence=[...(decision.counterEvidence||[]),"Keputusan ditahan oleh batas konfigurasi AI Trader."];decision.decision="WAIT";}
+ const now=new Date().toISOString(),snapshot=JSON.stringify(input).slice(0,30000);
+ await env.DB.prepare("INSERT INTO ai_decisions(generated_at,model,decision,confidence,reason,snapshot,result_json) VALUES(?,?,?,?,?,?,?)").bind(now,"@cf/meta/llama-3.1-8b-instruct",decision.decision,decision.confidence,String(decision.reason||"").slice(0,3000),snapshot,JSON.stringify(decision)).run();
+ return {model:"@cf/meta/llama-3.1-8b-instruct",generatedAt:now,decision,inputSummary:{price:market.price,priceChange24hPct:market.change24hPct,oiChange24hPct:market.oiChange24hPct,fundingRate:market.fundingRate,rule:baseline.rule,regime:baseline.regime,telegramSignals:telegram.count??0,newsHeadlines:news.headlines.length,paperBalance:paper.balance},result:decision,execution:"analysis-only; no paper position opened; live trading disabled"};
+}
 async function paperState(env){
  const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
  const trades=await env.DB.prepare("SELECT id,side,entry_price,exit_price,margin,leverage,quantity,pnl,status,opened_at,closed_at,reason,analysis_snapshot,strategy_version,evaluation FROM paper_trades ORDER BY id DESC LIMIT 100").all();
@@ -303,6 +323,7 @@ export default {async fetch(request,env,ctx){
       await edgeCache.put(cacheKey,response.clone());
       return response;
     }
+    if(url.pathname==="/api/ai/analyze"&&request.method==="POST")return json(await runAiBrain(env));
     if(url.pathname==="/api/ai/mission"&&request.method==="GET")return json(await readAiMission(env));
     if(url.pathname==="/api/ai/mission"&&request.method==="POST")return await saveAiMission(request,env);
     if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
