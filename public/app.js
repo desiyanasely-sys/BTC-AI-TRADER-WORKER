@@ -4,7 +4,37 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 let currentPrice=null,currentInterval="15m",paper={balance:10000,position:null,history:[]},chartData=[];
 function setPage(name){document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+name));document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.page===name));if(name==="chart")drawChart();if(name==="journal")loadJournal();if(name==="settings"){loadSettings();loadMission();}}
 document.querySelectorAll(".nav-btn").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
-async function market(){try{if($("liveState"))$("liveState").textContent="CONNECTING";const r=await fetch("/api/market",{signal:AbortSignal.timeout(25000),cache:"no-store"});if(!r.ok)throw Error("Market API "+r.status);const d=await r.json();currentPrice=d.price;$("price").textContent=usd(d.price);$("change").textContent=d.change24hPct==null?"—":(d.change24hPct>=0?"+":"")+d.change24hPct.toFixed(2)+"% / 24H";$("change24").textContent=d.change24hPct==null?"—":d.change24hPct.toFixed(2)+"%";$("oi").textContent=d.openInterestContracts==null?"—":Number(d.openInterestContracts).toLocaleString("en-US");if($("oi24"))$("oi24").textContent=d.oiChange24hPct==null?"INCOMPLETE":(d.oiChange24hPct>=0?"+":"")+Number(d.oiChange24hPct).toFixed(6)+"%";$("funding").textContent=d.fundingRate==null?"—":(d.fundingRate*100).toFixed(4)+"%";$("mark").textContent=usd(d.markPrice);$("feed").textContent=d.source+" · "+(d.availability.ticker&&d.availability.fundingRate&&d.availability.openInterest?"Connected":"Partial");$("note").textContent=d.note;renderPaper();if($("liveState"))$("liveState").textContent=d.availability.ticker?"LIVE":"PARTIAL"}catch(e){if($("liveState"))$("liveState").textContent="UNAVAILABLE";$("feed").textContent="Unavailable";$("note").textContent=e.message}}
+let marketRequestSequence=0;
+async function market(){
+ const requestId=++marketRequestSequence;
+ const put=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
+ put("liveState","CONNECTING");
+ try{
+  const response=await fetch("/api/market?ts="+Date.now(),{cache:"no-store",signal:AbortSignal.timeout(18000)});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload.detail||payload.error||("Market API HTTP "+response.status));
+  const d=payload;
+  if(!d||!d.availability||!Number.isFinite(Number(d.price))||Number(d.price)<=0)throw new Error("API merespons, tetapi harga BTC tidak valid.");
+  if(requestId!==marketRequestSequence)return;
+  currentPrice=Number(d.price);
+  put("price",usd(currentPrice));
+  put("change",d.change24hPct==null?"—":(Number(d.change24hPct)>=0?"+":"")+Number(d.change24hPct).toFixed(2)+"% / 24H");
+  put("change24",d.change24hPct==null?"—":Number(d.change24hPct).toFixed(2)+"%");
+  put("oi",d.openInterestContracts==null?"—":Number(d.openInterestContracts).toLocaleString("en-US"));
+  put("oi24",d.oiChange24hPct==null?"INCOMPLETE":(Number(d.oiChange24hPct)>=0?"+":"")+Number(d.oiChange24hPct).toFixed(4)+"%");
+  put("funding",d.fundingRate==null?"—":(Number(d.fundingRate)*100).toFixed(6)+"%");
+  put("mark",d.markPrice==null?"—":usd(d.markPrice));
+  put("feed",(d.source||"Perpetual feed")+" · "+(d.availability.core?"Connected":"Partial"));
+  put("note",d.note||"Market data received.");
+  renderPaper();
+  put("liveState",d.availability.core?"LIVE":d.availability.ticker?"PARTIAL":"UNAVAILABLE");
+ }catch(error){
+  if(requestId!==marketRequestSequence)return;
+  put("liveState","UNAVAILABLE");
+  put("feed","Market feed error");
+  put("note",error?.message||String(error));
+ }
+}
 async function loadChart(interval=currentInterval){
  currentInterval=interval;
  const status=$("chartStatus");
