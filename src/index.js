@@ -1,2 +1,168 @@
-const H={"content-type":"application/json; charset=utf-8","cache-control":"no-store"};const json=(x,s=200)=>new Response(JSON.stringify(x,null,2),{status:s,headers:H});async function get(u){const r=await fetch(u,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:15}});if(!r.ok)throw Error("Upstream HTTP "+r.status);return r.json()}async function market(){const b="https://fapi.binance.com";const a=await Promise.allSettled([get(b+"/fapi/v1/ticker/24hr?symbol=BTCUSDT"),get(b+"/fapi/v1/premiumIndex?symbol=BTCUSDT"),get(b+"/fapi/v1/openInterest?symbol=BTCUSDT")]);const v=(i,k)=>a[i].status==="fulfilled"?Number(a[i].value[k]):null;return{symbol:"BTCUSDT",source:"Binance USDⓈ-M Futures public API",capturedAt:new Date().toISOString(),price:v(0,"lastPrice"),change24hPct:v(0,"priceChangePercent"),quoteVolume24h:v(0,"quoteVolume"),markPrice:v(1,"markPrice"),fundingRate:v(1,"lastFundingRate"),openInterestContracts:v(2,"openInterest"),availability:{ticker:a[0].status==="fulfilled",premiumIndex:a[1].status==="fulfilled",openInterest:a[2].status==="fulfilled"},note:"OI direction requires historical comparison; it is not inferred from one snapshot."}}const feeds=["https://www.coindesk.com/arc/outboundfeeds/rss/","https://cointelegraph.com/rss","https://bitcoinmagazine.com/.rss/full/"];const clean=s=>s.replace(/<!\\[CDATA\\[|\\]\\]>/g,"").replace(/<[^>]+>/g,"").trim();function tag(s,n){return clean((s.match(new RegExp("<"+n+"[^>]*>([\\s\\S]*?)</"+n+">","i"))||[,""])[1])}function mood(t){t=t.toLowerCase();const up=["approval","adoption","inflow","surge","rally","bullish"].some(x=>t.includes(x)),dn=["hack","ban","lawsuit","outflow","liquidation","crash","bearish"].some(x=>t.includes(x));return up===dn?"neutral":up?"bullish":"bearish"}async function news(){const batches=await Promise.allSettled(feeds.map(async url=>{const response=await fetch(url,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:300}});if(!response.ok)throw Error("RSS HTTP "+response.status);const xml=await response.text();const doc=new DOMParser().parseFromString(xml,"application/xml");return [...doc.querySelectorAll("item")].slice(0,8).map(item=>{const title=item.querySelector("title")?.textContent?.trim()||"";return{title,link:item.querySelector("link")?.textContent?.trim()||"",publishedAt:item.querySelector("pubDate")?.textContent?.trim()||"",source:new URL(url).hostname,sentiment:mood(title)}}).filter(item=>item.title)}));return{capturedAt:new Date().toISOString(),headlines:batches.flatMap(x=>x.status==="fulfilled"?x.value:[]),feedsAvailable:batches.filter(x=>x.status==="fulfilled").length,feedsTotal:feeds.length,warning:"Headline sentiment is a keyword heuristic; verify the original article."}}
-export default{async fetch(req,env){const u=new URL(req.url);try{if(u.pathname==="/api/health")return json({ok:true,service:"BTC AI Trader Worker",runtime:"Cloudflare Workers",mode:"paper-trading-only",timestamp:new Date().toISOString()});if(u.pathname==="/api/market")return json(await market());if(u.pathname==="/api/news")return json(await news());if(u.pathname==="/api/telegram/test"&&req.method==="POST"){if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"Telegram secrets not configured"},400);const r=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text:"BTC AI Trader Worker: test notification berhasil."})});const d=await r.json();return json({ok:r.ok&&d.ok,telegram:d},r.ok?200:502)}return env.ASSETS.fetch(req)}catch(e){return json({error:e.message},500)}}}
+const HEADERS = {"content-type":"application/json; charset=utf-8","cache-control":"no-store"};
+const json = (value,status=200) => new Response(JSON.stringify(value,null,2),{status,headers:HEADERS});
+const BINANCE = "https://fapi.binance.com";
+
+async function getJson(url){
+  const response=await fetch(url,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:10}});
+  if(!response.ok) throw new Error("Binance/RSS HTTP "+response.status);
+  return response.json();
+}
+function ema(values,period){
+  if(values.length<period) return null;
+  const k=2/(period+1);
+  let value=values.slice(0,period).reduce((a,b)=>a+b,0)/period;
+  for(let i=period;i<values.length;i++) value=values[i]*k+value*(1-k);
+  return value;
+}
+function rsi(values,period=14){
+  if(values.length<=period) return null;
+  let gains=0,losses=0;
+  for(let i=1;i<=period;i++){const d=values[i]-values[i-1];if(d>0)gains+=d;else losses-=d;}
+  let avgGain=gains/period,avgLoss=losses/period;
+  for(let i=period+1;i<values.length;i++){const d=values[i]-values[i-1];avgGain=(avgGain*(period-1)+Math.max(d,0))/period;avgLoss=(avgLoss*(period-1)+Math.max(-d,0))/period;}
+  if(avgLoss===0)return 100;
+  return 100-(100/(1+avgGain/avgLoss));
+}
+function indicators(rows){
+  const closes=rows.map(row=>Number(row[4])).filter(Number.isFinite);
+  return {last:closes.at(-1)??null,ema20:ema(closes,20),ema50:ema(closes,50),ema200:ema(closes,200),rsi14:rsi(closes)};
+}
+function parseXmlValue(block,tag){
+  const open="<"+tag, start=block.indexOf(open);
+  if(start<0)return "";
+  const contentStart=block.indexOf(">",start);
+  const end=block.indexOf("</"+tag+">",contentStart+1);
+  if(contentStart<0||end<0)return "";
+  return block.slice(contentStart+1,end).replace("<![CDATA[","").replace("]]>","").replace(/<[^>]*>/g,"").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim();
+}
+function parseRss(xml,source){
+  const items=[];let cursor=0;
+  while(items.length<8){
+    const start=xml.indexOf("<item",cursor);if(start<0)break;
+    const openEnd=xml.indexOf(">",start);const end=xml.indexOf("</item>",openEnd);
+    if(openEnd<0||end<0)break;
+    const block=xml.slice(openEnd+1,end);const title=parseXmlValue(block,"title");
+    if(title)items.push({title,link:parseXmlValue(block,"link"),publishedAt:parseXmlValue(block,"pubDate"),source,sentiment:headlineSentiment(title)});
+    cursor=end+7;
+  }
+  return items;
+}
+function headlineSentiment(title){
+  const text=title.toLowerCase();
+  const up=["approval","adoption","inflow","surge","rally","bullish","breakout","record high"];
+  const down=["hack","ban","lawsuit","outflow","liquidation","crash","bearish","sell-off","exploit"];
+  const bullish=up.some(word=>text.includes(word)),bearish=down.some(word=>text.includes(word));
+  return bullish===bearish?"neutral":bullish?"bullish":"bearish";
+}
+const FEEDS=[
+  "https://www.coindesk.com/arc/outboundfeeds/rss/",
+  "https://cointelegraph.com/rss",
+  "https://bitcoinmagazine.com/.rss/full/"
+];
+async function getNews(){
+  const results=await Promise.allSettled(FEEDS.map(async url=>{
+    const response=await fetch(url,{headers:{"user-agent":"BTC-AI-Trader-Worker/1.0"},cf:{cacheTtl:180}});
+    if(!response.ok)throw new Error("RSS HTTP "+response.status);
+    return parseRss(await response.text(),new URL(url).hostname);
+  }));
+  const headlines=results.flatMap(result=>result.status==="fulfilled"?result.value:[]);
+  return {capturedAt:new Date().toISOString(),headlines,feedsAvailable:results.filter(x=>x.status==="fulfilled").length,feedsTotal:FEEDS.length,warning:"Sentimen berita memakai heuristik kata kunci judul, bukan pemahaman konteks artikel."};
+}
+function classifyRule(priceChange,oiChange,funding){
+  if(priceChange==null||oiChange==null||funding==null)return null;
+  const up=priceChange>=0,oiUp=oiChange>=0,fundingPositive=funding>=0;
+  if(up&&oiUp)return fundingPositive?1:2;
+  if(up&&!oiUp)return fundingPositive?3:4;
+  if(!up&&!oiUp)return fundingPositive?6:5;
+  return fundingPositive?8:7;
+}
+function regimeOf(market){
+  const h=market.indicators1h;
+  if(!h.ema20||!h.ema50||!h.ema200||market.change24hPct==null)return "DATA INCOMPLETE";
+  const alignedBull=h.ema20>h.ema50&&h.ema50>h.ema200;
+  const alignedBear=h.ema20<h.ema50&&h.ema50<h.ema200;
+  if(alignedBull&&market.change24hPct>0.5)return "BULLISH TREND";
+  if(alignedBear&&market.change24hPct< -0.5)return "BEARISH TREND";
+  const spread=Math.abs(h.ema20-h.ema50)/h.ema50*100;
+  if(Math.abs(market.change24hPct)<1.2&&spread<0.25)return "SIDEWAYS";
+  return "TRANSITION / MIXED";
+}
+function analyze(market,news){
+  const rule=classifyRule(market.change24hPct,market.oiChange24hPct,market.fundingRate);
+  const regime=regimeOf(market),evidence=[],counterEvidence=[],missing=[];
+  const m15=market.indicators15m,h1=market.indicators1h;
+  if(rule==null)missing.push("Data arah OI 24 jam atau funding belum tersedia.");
+  if(market.change24hPct!=null)evidence.push("Perubahan harga 24 jam "+market.change24hPct.toFixed(2)+"%.");
+  if(market.oiChange24hPct!=null)evidence.push("Perubahan open interest 24 jam "+market.oiChange24hPct.toFixed(2)+"%.");
+  if(market.fundingRate!=null)evidence.push("Funding rate "+(market.fundingRate*100).toFixed(4)+"%.");
+  evidence.push("Market regime: "+regime+".");
+  const bullishTech=!!(m15.ema20&&m15.ema50&&h1.ema20&&h1.ema50&&m15.ema20>m15.ema50&&h1.ema20>h1.ema50);
+  const bearishTech=!!(m15.ema20&&m15.ema50&&h1.ema20&&h1.ema50&&m15.ema20<m15.ema50&&h1.ema20<h1.ema50);
+  if(bullishTech)evidence.push("EMA 20 berada di atas EMA 50 pada 15m dan 1h.");
+  if(bearishTech)evidence.push("EMA 20 berada di bawah EMA 50 pada 15m dan 1h.");
+  if(!bullishTech&&!bearishTech)counterEvidence.push("Konfirmasi EMA 15m dan 1h belum searah.");
+  if(m15.rsi14!=null){evidence.push("RSI 15m "+m15.rsi14.toFixed(1)+".");if(m15.rsi14>75)counterEvidence.push("RSI 15m tinggi; risiko mengejar harga meningkat.");if(m15.rsi14<25)counterEvidence.push("RSI 15m sangat rendah; risiko pantulan meningkat.");}
+  const sentimentCounts={bullish:0,bearish:0,neutral:0};
+  for(const item of news.headlines)sentimentCounts[item.sentiment]=(sentimentCounts[item.sentiment]||0)+1;
+  const dominantNews=sentimentCounts.bullish>sentimentCounts.bearish?"bullish":sentimentCounts.bearish>sentimentCounts.bullish?"bearish":"neutral";
+  if(news.headlines.length)evidence.push("Sentimen headline sementara: "+dominantNews+" ("+JSON.stringify(sentimentCounts)+").");
+  let decision="WAIT",reason="Belum ada kombinasi lengkap dengan konfirmasi yang cukup.",confidence=0;
+  if(rule===1||rule===2){
+    if(regime==="BULLISH TREND"&&bullishTech&&m15.rsi14!=null&&m15.rsi14>=40&&m15.rsi14<=72&&dominantNews==="bullish"){
+      decision="LONG";reason="Rule "+rule+" didukung regime bullish, EMA multi-timeframe, RSI, dan headline bullish.";confidence=78;
+    }else{
+      reason="Rule "+rule+" terdeteksi, tetapi filter regime/teknikal/berita belum lengkap atau belum searah.";
+      if(dominantNews!=="bullish")counterEvidence.push("Filter berita LONG belum terpenuhi: sentimen headline bukan bullish.");
+    }
+  }else if(rule===8){
+    if(regime==="BEARISH TREND"&&bearishTech&&m15.rsi14!=null&&m15.rsi14>=28&&m15.rsi14<=60&&dominantNews!=="bullish"){
+      decision="SHORT";reason="Rule 8 didukung regime bearish, EMA multi-timeframe, RSI, dan tidak ada dominasi headline bullish.";confidence=78;
+    }else{
+      reason="Rule 8 terdeteksi, tetapi konfirmasi regime/teknikal/berita belum lengkap.";
+      if(dominantNews==="bullish")counterEvidence.push("Headline bullish menjadi penahan untuk SHORT.");
+    }
+  }else if(rule===7){
+    reason="Rule 7 terdeteksi. Perlu validasi pantulan pertama dan struktur swing sebelum SHORT.";
+    counterEvidence.push("Deteksi siklus pantulan pertama belum diimplementasikan.");
+  }else if(rule!=null){
+    reason="Rule "+rule+" tercatat sebagai kondisi pasar, tetapi bukan setup utama LONG/SHORT pada versi engine ini.";
+  }
+  if(missing.length){decision="WAIT";confidence=0;counterEvidence.push(...missing);}
+  if(decision==="WAIT"&&confidence===0)confidence=rule==null?0:35;
+  return {engine:"BTC AI Trader decision engine v1.0",generatedAt:new Date().toISOString(),decision,confidence,rule,regime,reason,evidence,counterEvidence,missingData:missing,newsSentiment:dominantNews,newsCounts:sentimentCounts,risk:{mode:"paper-only",liveOrdersEnabled:false,stopLossTakeProfit:"Not configured; no order is created by this analysis endpoint."},disclaimer:"Rule-based explainable baseline, not an autonomous language-model opinion. Signals are not financial advice."};
+}
+async function getMarket(){
+  const requests=await Promise.allSettled([
+    getJson(BINANCE+"/fapi/v1/ticker/24hr?symbol=BTCUSDT"),
+    getJson(BINANCE+"/fapi/v1/premiumIndex?symbol=BTCUSDT"),
+    getJson(BINANCE+"/fapi/v1/openInterest?symbol=BTCUSDT"),
+    getJson(BINANCE+"/futures/data/openInterestHist?symbol=BTCUSDT&period=1d&limit=2"),
+    getJson(BINANCE+"/fapi/v1/klines?symbol=BTCUSDT&interval=15m&limit=220"),
+    getJson(BINANCE+"/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=220")
+  ]);
+  const val=(i,key)=>requests[i].status==="fulfilled"?Number(requests[i].value[key]):null;
+  const oiRows=requests[3].status==="fulfilled"?requests[3].value:[];
+  let oiChange24hPct=null;
+  if(oiRows.length>=2){const previous=Number(oiRows[0].sumOpenInterest),latest=Number(oiRows.at(-1).sumOpenInterest);if(previous>0&&Number.isFinite(latest))oiChange24hPct=(latest-previous)/previous*100;}
+  const klines15=requests[4].status==="fulfilled"?requests[4].value:[];
+  const klines1h=requests[5].status==="fulfilled"?requests[5].value:[];
+  return {symbol:"BTCUSDT",source:"Binance USDⓈ-M Futures public API",capturedAt:new Date().toISOString(),price:val(0,"lastPrice"),change24hPct:val(0,"priceChangePercent"),quoteVolume24h:val(0,"quoteVolume"),markPrice:val(1,"markPrice"),fundingRate:val(1,"lastFundingRate"),openInterestContracts:val(2,"openInterest"),oiChange24hPct,indicators15m:indicators(klines15),indicators1h:indicators(klines1h),availability:{ticker:requests[0].status==="fulfilled",premiumIndex:requests[1].status==="fulfilled",openInterest:requests[2].status==="fulfilled",oiHistory:requests[3].status==="fulfilled"&&oiRows.length>=2,klines15m:requests[4].status==="fulfilled",klines1h:requests[5].status==="fulfilled"},note:"OI 24h direction uses two daily historical observations. If history is missing, the rule is marked unavailable rather than guessed."};
+}
+export default {async fetch(request,env){
+  const url=new URL(request.url);
+  try{
+    if(url.pathname==="/api/health")return json({ok:true,service:"BTC AI Trader Worker",runtime:"Cloudflare Workers",mode:"paper-trading-only",timestamp:new Date().toISOString()});
+    if(url.pathname==="/api/market")return json(await getMarket());
+    if(url.pathname==="/api/news")return json(await getNews());
+    if(url.pathname==="/api/analysis"){
+      const [market,news]=await Promise.all([getMarket(),getNews()]);
+      return json({market,analysis:analyze(market,news)});
+    }
+    if(url.pathname==="/api/telegram/test"&&request.method==="POST"){
+      if(!env.TELEGRAM_BOT_TOKEN||!env.TELEGRAM_CHAT_ID)return json({ok:false,error:"Telegram secrets not configured"},400);
+      const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text:"BTC AI Trader Worker: test notification berhasil."})});
+      const result=await response.json();return json({ok:response.ok&&result.ok,telegram:result},response.ok?200:502);
+    }
+    return env.ASSETS.fetch(request);
+  }catch(error){return json({error:"Worker request failed",detail:error.message},500);}
+}};
