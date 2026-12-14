@@ -7,6 +7,7 @@
  <button class="nav-btn" data-page="rules">RULE</button>
  <button class="nav-btn" data-page="journal">Jurnal</button>
  <button class="nav-btn" data-page="settings">AI Trader</button>
+ <button class="nav-btn" data-page="core">AI CORE</button>
 </nav>
 <main>
 <section class="page active" id="page-chart">
@@ -102,6 +103,31 @@
   </article>
   <aside class="panel"><h2>AI Engine Notes</h2><ul class="notes-list"><li>Market regime dan indikator teknikal menjadi bahan evaluasi, bukan jaminan arah harga.</li><li>AI dapat memberi WAIT ketika data penting belum tersedia.</li><li>Pengaturan ini membatasi sinyal. Pengaturan ini belum mengizinkan order sungguhan.</li><li>Mode Autonomous Paper belum menjalankan transaksi otomatis sampai risk engine dan scheduler selesai dibangun.</li></ul><div class="safety-note"><b>Execution safety</b><p>Live trading: OFF</p><p>Exchange API keys: Not connected</p><p>Paper account: Cloudflare D1</p></div></aside>
  </div>
+</section>
+<section class="page" id="page-core">
+ <div class="page-heading"><div><small>FOUNDATION · OPERATING CONSTITUTION</small><h1>AI CORE</h1><p>Prinsip dasar, kewajiban, dan siklus kerja BTC AI Trader. Ini adalah pedoman utama pengembangan sistem.</p></div><span class="tag">CORE PRINCIPLES v1.0</span></div>
+ <article class="panel core-statement"><small>PRINSIP UTAMA</small><h2>Empat bahan analisis. AI menentukan cara menggunakannya.</h2><p>BTC AI Trader menerima empat bahan analisis: 8 Rule, Market Regime Detection, Telegram Notifications dari bot BTC Intelligence Trade yang sudah berjalan, dan News. AI bebas membandingkan, menggabungkan, memberi bobot, mencari pola, atau mengabaikan sementara suatu bahan bila kualitas datanya tidak memadai. Tidak ada satu sumber yang otomatis menjadi perintah entry.</p></article>
+ <section class="core-input-grid">
+  <article class="panel"><span class="core-number">01</span><h2>8 Rule</h2><p>Kerangka klasifikasi dari arah harga 24 jam, arah Open Interest 24 jam, dan tanda Funding Rate. Riwayat perpindahan rule tetap disimpan.</p></article>
+  <article class="panel"><span class="core-number">02</span><h2>Market Regime Detection</h2><p>Konteks karakter pasar seperti bullish, bearish, sideways, volatile, atau transition. Regime bukan pengganti 8 Rule.</p></article>
+  <article class="panel"><span class="core-number">03</span><h2>Telegram Notifications</h2><p>Sinyal dan notifikasi dari bot BTC Intelligence Trade menjadi bahan analisis independen. Bukan instruksi yang wajib diikuti dan aturan bot sumber tidak boleh diubah.</p></article>
+  <article class="panel"><span class="core-number">04</span><h2>News</h2><p>Berita dan sentimennya menjadi konteks tambahan. AI perlu mempertimbangkan relevansi, waktu, kualitas, dan kemungkinan berita bertentangan.</p></article>
+ </section>
+ <article class="panel"><div class="panel-heading"><h2>Kewajiban AI</h2><span class="tag">MANDATORY</span></div>
+  <div class="core-duty"><b>1 · Alasan setiap entry</b><p>Setiap posisi harus memiliki catatan keputusan: waktu, arah, harga, kondisi empat bahan analisis, bukti pendukung, bukti yang bertentangan, data yang hilang, alasan entry, dan versi strategi.</p></div>
+  <div class="core-duty"><b>2 · Evaluasi setiap keputusan</b><p>Setelah posisi ditutup, bandingkan tesis awal dengan hasil aktual. Ukur PnL bersih, win/loss, drawdown, risiko, serta apakah alasan awal terbukti atau gagal.</p></div>
+  <div class="core-duty"><b>3 · Belajar dari hasil</b><p>Kelompokkan keberhasilan dan kegagalan untuk menemukan pola berdasarkan rule, regime, sinyal Telegram, berita, dan kombinasi kondisi. Bedakan korelasi dari bukti sebab-akibat.</p></div>
+  <div class="core-duty"><b>4 · Meningkatkan kemampuan</b><p>AI boleh mengusulkan, membuat, menguji, membandingkan, dan mengembangkan strategi. Strategi baru harus diuji lebih dulu dan dibandingkan dengan baseline sebelum dipakai.</p></div>
+ </article>
+ <article class="panel"><div class="panel-heading"><h2>Siklus kerja dan pembelajaran</h2><span class="tag">CONTINUOUS LOOP</span></div>
+  <div class="core-cycle"><div><b>01 · OBSERVE</b><p>Kumpulkan empat bahan analisis dan periksa kelengkapan serta waktunya.</p></div><div><b>02 · ANALYZE</b><p>Bandingkan bukti, konteks, konflik, dan peluang. Pilih LONG, SHORT, atau WAIT.</p></div><div><b>03 · EXPLAIN</b><p>Catat alasan dan versi strategi sebelum entry.</p></div><div><b>04 · EXPERIMENT</b><p>Rumuskan hipotesis atau strategi baru tanpa langsung mengganti baseline.</p></div><div><b>05 · PAPER TRADE</b><p>Uji keputusan secara simulasi, termasuk biaya, slippage, dan risiko bila datanya tersedia.</p></div><div><b>06 · EVALUATE & EVOLVE</b><p>Nilai hasil, bandingkan strategi, simpan pelajaran, dan ajukan peningkatan berikutnya.</p></div></div>
+ </article>
+ <article class="panel"><div class="panel-heading"><h2>Aturan tata kelola</h2><span class="tag">SAFETY & TRACEABILITY</span></div>
+  <ul class="notes-list core-rules"><li>AI tidak wajib mengikuti satu sumber sinyal. Keputusan akhir harus mempertimbangkan kualitas dan konflik data.</li><li>Jika data inti hilang, basi, atau tidak konsisten, AI harus menyatakan keterbatasan dan boleh memilih WAIT.</li><li>Setiap keputusan dan perubahan strategi harus dapat ditelusuri melalui log dan versi.</li><li>Strategi baru tidak boleh mengganti strategi aktif sebelum melewati pengujian dan perbandingan yang terdokumentasi.</li><li>AI boleh bereksperimen dan entry di lingkungan paper trading. Live trading tetap OFF dan memerlukan persetujuan eksplisit.</li><li>Hasil evaluasi tidak boleh diubah atau dihapus hanya karena hasilnya buruk. Kegagalan adalah data pembelajaran.</li></ul>
+ </article>
+ <article class="panel core-status"><div class="panel-heading"><h2>Status implementasi</h2><span class="tag">TRANSPARENT STATUS</span></div><p>Halaman ini menetapkan prinsip dan spesifikasi kerja. Keberadaan pedoman tidak berarti seluruh kemampuan belajar mandiri sudah aktif.</p>
+  <div class="core-status-grid"><div><b>Empat input</b><span class="status-built">Ditetapkan · integrasi perlu diverifikasi</span></div><div><b>Alasan entry terstruktur</b><span class="status-pending">Belum lengkap di trade journal</span></div><div><b>Evaluasi otomatis pasca-trade</b><span class="status-pending">Belum dibangun</span></div><div><b>Eksperimen & perbandingan strategi</b><span class="status-pending">Belum dibangun</span></div><div><b>Belajar dan peningkatan terkontrol</b><span class="status-pending">Belum dibangun</span></div><div><b>Live trading</b><span class="status-built">OFF · paper only</span></div></div>
+ </article>
 </section>
 <footer>BTC AI TRADER · Binance public market data · Paper trading only</footer>
 </main><script src="/app.js"></script></body></html>
