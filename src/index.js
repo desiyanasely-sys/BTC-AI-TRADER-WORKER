@@ -148,9 +148,51 @@ async function getMarket(){
   const klines1h=requests[5].status==="fulfilled"?requests[5].value:[];
   return {symbol:"BTCUSDT",source:"Binance USDⓈ-M Futures public API",capturedAt:new Date().toISOString(),price:val(0,"lastPrice"),change24hPct:val(0,"priceChangePercent"),quoteVolume24h:val(0,"quoteVolume"),markPrice:val(1,"markPrice"),fundingRate:val(1,"lastFundingRate"),openInterestContracts:val(2,"openInterest"),oiChange24hPct,indicators15m:indicators(klines15),indicators1h:indicators(klines1h),availability:{ticker:requests[0].status==="fulfilled",premiumIndex:requests[1].status==="fulfilled",openInterest:requests[2].status==="fulfilled",oiHistory:requests[3].status==="fulfilled"&&oiRows.length>=2,klines15m:requests[4].status==="fulfilled",klines1h:requests[5].status==="fulfilled"},note:"OI 24h direction uses two daily historical observations. If history is missing, the rule is marked unavailable rather than guessed."};
 }
+
+async function paperState(env){
+ const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
+ const trades=await env.DB.prepare("SELECT id,side,entry_price,exit_price,margin,leverage,quantity,pnl,status,opened_at,closed_at FROM paper_trades ORDER BY id DESC LIMIT 100").all();
+ return {balance:Number(account?.balance??10000),position:trades.results.find(t=>t.status==="open")||null,history:trades.results.filter(t=>t.status==="closed"),storage:"Cloudflare D1"};
+}
+async function paperOpen(request,env){
+ const body=await request.json();
+ const side=body.side,margin=Number(body.margin),leverage=Number(body.leverage);
+ if(!["LONG","SHORT"].includes(side)||!Number.isFinite(margin)||margin<10||!Number.isInteger(leverage)||leverage<1||leverage>20)return json({error:"Invalid side, margin (min 10), or leverage (1-20)."},400);
+ const market=await getJson(BINANCE+"/fapi/v1/ticker/price?symbol=BTCUSDT");
+ const price=Number(market.price);
+ const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
+ const existing=await env.DB.prepare("SELECT id FROM paper_trades WHERE status='open' LIMIT 1").first();
+ if(existing)return json({error:"A paper position is already open."},409);
+ if(!account||Number(account.balance)<margin)return json({error:"Insufficient paper balance."},400);
+ const quantity=margin*leverage/price;
+ const now=new Date().toISOString();
+ await env.DB.batch([
+  env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),
+  env.DB.prepare("INSERT INTO paper_trades(side,entry_price,margin,leverage,quantity,status,opened_at) VALUES(?,?,?,?,?,'open',?)").bind(side,price,margin,leverage,quantity,now)
+ ]);
+ return json(await paperState(env),201);
+}
+async function paperClose(env){
+ const position=await env.DB.prepare("SELECT * FROM paper_trades WHERE status='open' LIMIT 1").first();
+ if(!position)return json({error:"No open paper position."},409);
+ const market=await getJson(BINANCE+"/fapi/v1/ticker/price?symbol=BTCUSDT");
+ const exitPrice=Number(market.price);
+ const direction=position.side==="LONG"?1:-1;
+ const pnl=(exitPrice-Number(position.entry_price))*direction*Number(position.quantity);
+ const now=new Date().toISOString();
+ await env.DB.batch([
+  env.DB.prepare("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',closed_at=? WHERE id=? AND status='open'").bind(exitPrice,pnl,now,position.id),
+  env.DB.prepare("UPDATE paper_account SET balance=balance+? WHERE id=1").bind(Number(position.margin)+pnl)
+ ]);
+ return json(await paperState(env));
+}
+
 export default {async fetch(request,env){
   const url=new URL(request.url);
   try{
+    if(url.pathname==="/api/paper/state"&&request.method==="GET")return json(await paperState(env));
+    if(url.pathname==="/api/paper/open"&&request.method==="POST")return await paperOpen(request,env);
+    if(url.pathname==="/api/paper/close"&&request.method==="POST")return await paperClose(env);
     if(url.pathname==="/api/health")return json({ok:true,service:"BTC AI Trader Worker",runtime:"Cloudflare Workers",mode:"paper-trading-only",timestamp:new Date().toISOString()});
     if(url.pathname==="/api/market")return json(await getMarket());
     if(url.pathname==="/api/news")return json(await getNews());
