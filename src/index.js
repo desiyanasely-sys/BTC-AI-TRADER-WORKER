@@ -15,9 +15,32 @@ async function getBinanceJson(path){
   throw new Error("All Binance Futures endpoints failed: "+errors.join(" | "));
 }
 async function getOkxJson(path){
- const data=await getJson("https://openapi.okx.com"+path);
- if(data.code!=="0")throw new Error("OKX API "+data.code+": "+data.msg);
- return data.data||[];
+ const url="https://openapi.okx.com"+path;
+ const cacheKey=new Request(url,{method:"GET"});
+ const cache=caches.default;
+ const cached=await cache.match(cacheKey);
+ if(cached){
+  const saved=await cached.json();
+  if(saved.code==="0")return saved.data||[];
+ }
+ let data,lastError;
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   data=await getJson(url);
+   if(data.code==="0"){
+    const response=new Response(JSON.stringify(data),{headers:{"content-type":"application/json","cache-control":"public, max-age=30"}});
+    await cache.put(cacheKey,response);
+    return data.data||[];
+   }
+   lastError=new Error("OKX API "+data.code+": "+data.msg);
+   if(data.code!=="50011")break;
+  }catch(error){
+   lastError=error;
+   if(!String(error.message).includes("HTTP 429"))break;
+  }
+  await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+ }
+ throw lastError||new Error("OKX request failed");
 }
 function okxRowsToCandles(rows){
  return rows.slice().reverse().map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5])}));
