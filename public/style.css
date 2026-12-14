@@ -27,3 +27,27 @@
 .news-item a:hover{color:#79b8ff}
 .news-sentiment{font-size:10px;font-weight:800;letter-spacing:.06em}.news-sentiment.bullish{color:#27c997}.news-sentiment.bearish{color:#ed6b78}.news-sentiment.neutral{color:#aebbd0}
 @media(max-width:650px){.regime-grid{grid-template-columns:1fr}.telegram-status{grid-template-columns:1fr}.news-item{flex-direction:column;gap:8px}.rule-tab{padding:10px 13px}}
+
+/* AI CORE — operating constitution */
+.core-statement{border-color:#3c668a;background:linear-gradient(145deg,#14243a,#101a2a)}
+.core-statement>small{color:#83bdf0;font-size:10px;letter-spacing:.14em;font-weight:800}
+.core-statement h2{font-size:clamp(20px,3vw,28px);line-height:1.25;margin:10px 0}
+.core-statement p{color:#c0ccdd;line-height:1.7}
+.core-input-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.core-input-grid article{position:relative;min-height:150px}
+.core-number{color:#72b8f2;font-weight:850;font-size:12px;letter-spacing:.1em}
+.core-input-grid h2{font-size:17px;margin:9px 0}
+.core-input-grid p,.core-duty p,.core-cycle p{color:#afbdd0;font-size:12px;line-height:1.65;margin:6px 0 0}
+.core-duty{padding:14px 0;border-bottom:1px solid #29374b}
+.core-duty:last-child{border-bottom:0}
+.core-duty>b{color:#e5edf9;font-size:13px}
+.core-cycle{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.core-cycle>div{background:#111b2b;border:1px solid #29374b;border-radius:10px;padding:13px}
+.core-cycle b{color:#86bff0;font-size:11px;letter-spacing:.04em}
+.core-rules li{margin:11px 0;line-height:1.6}
+.core-status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.core-status-grid>div{background:#111b2b;border:1px solid #29374b;border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:7px}
+.core-status-grid b{font-size:12px}
+.core-status-grid span{font-size:11px;line-height:1.4}
+.status-built{color:#27c997}.status-pending{color:#e5b85c}
+@media(max-width:650px){.core-input-grid,.core-cycle,.core-status-grid{grid-template-columns:1fr}.core-input-grid article{min-height:0}}
