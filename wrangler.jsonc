@@ -20,5 +20,8 @@
       "database_id": "2e05d8bc-575f-493f-8c71-c79eca0059de",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "ai": {
+    "binding": "AI"
+  }
 }
