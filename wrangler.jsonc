@@ -1,1 +1,24 @@
-{"$schema":"node_modules/wrangler/config-schema.json","name":"btc-ai-trader-worker","main":"src/index.js","compatibility_date":"2026-12-14","assets":{"directory":"./public","binding":"ASSETS","run_worker_first":["/api/*"]},"observability":{"enabled":true}}
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "btc-ai-trader-worker",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-14",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "btc-ai-trader-db",
+      "database_id": "2e05d8bc-575f-493f-8c71-c79eca0059de",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
