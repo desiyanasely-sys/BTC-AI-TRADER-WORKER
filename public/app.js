@@ -5,9 +5,32 @@ let currentPrice=null,currentInterval="15m",paper={balance:10000,position:null,h
 function setPage(name){document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+name));document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.page===name));if(name==="chart")drawChart();if(name==="journal")loadJournal();if(name==="settings")loadSettings()}
 document.querySelectorAll(".nav-btn").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
 async function market(){try{const r=await fetch("/api/market");if(!r.ok)throw Error("Market API "+r.status);const d=await r.json();currentPrice=d.price;$("price").textContent=usd(d.price);$("change").textContent=d.change24hPct==null?"—":(d.change24hPct>=0?"+":"")+d.change24hPct.toFixed(2)+"% / 24H";$("change24").textContent=d.change24hPct==null?"—":d.change24hPct.toFixed(2)+"%";$("oi").textContent=d.openInterestContracts==null?"—":Number(d.openInterestContracts).toLocaleString("en-US");$("funding").textContent=d.fundingRate==null?"—":(d.fundingRate*100).toFixed(4)+"%";$("mark").textContent=usd(d.markPrice);$("feed").textContent=d.availability.ticker&&d.availability.premiumIndex?"Connected":"Partial";$("note").textContent=d.note;renderPaper()}catch(e){$("feed").textContent="Unavailable";$("note").textContent=e.message}}
-async function loadChart(){try{$("chartStatus").textContent="Loading "+currentInterval+" candles…";const r=await fetch("/api/chart?interval="+currentInterval+"&limit=180");if(!r.ok)throw Error("Chart API "+r.status);const d=await r.json();chartData=d.candles||[];drawChart();$("chartStatus").textContent="BTCUSDT · "+currentInterval+" · "+chartData.length+" candles";$("chartUpdated").textContent="Updated "+new Date(d.capturedAt).toLocaleTimeString("id-ID");if(chartData.length){const last=chartData.at(-1);$("lastCandle").textContent="Last close "+usd(last.close)}}catch(e){$("chartStatus").textContent="Chart unavailable: "+e.message}}
+async function loadChart(interval=currentInterval){
+ currentInterval=interval;
+ const status=$("chartStatus");
+ if(status)status.textContent="Loading "+currentInterval+" candles…";
+ try{
+  const response=await fetch("/api/chart?interval="+encodeURIComponent(currentInterval)+"&limit=180",{cache:"no-store"});
+  const payload=await response.json();
+  if(!response.ok)throw Error(payload.detail||payload.error||("Chart API "+response.status));
+  const next=Array.isArray(payload.candles)?payload.candles:[];
+  if(!next.length)throw Error("No candles returned for "+currentInterval);
+  chartData=next;drawChart();
+  if(status)status.textContent="BTCUSDT · "+currentInterval+" · "+chartData.length+" candles";
+  $("chartUpdated").textContent="Updated "+new Date(payload.capturedAt).toLocaleTimeString("id-ID");
+  $("lastCandle").textContent="Last close "+usd(chartData.at(-1).close);
+ }catch(error){if(status)status.textContent="Chart unavailable ("+currentInterval+"): "+error.message}
+}
 function drawChart(){const canvas=$("btcChart");if(!canvas||!chartData.length)return;const rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1,w=Math.max(300,rect.width),h=360;canvas.width=w*dpr;canvas.height=h*dpr;const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);const left=12,right=82,top=16,bottom=30,plotW=w-left-right,plotH=h-top-bottom;const min=Math.min(...chartData.map(c=>c.low)),max=Math.max(...chartData.map(c=>c.high)),pad=(max-min)*.06||1,lo=min-pad,hi=max+pad;const y=v=>top+(hi-v)/(hi-lo)*plotH;ctx.font="11px system-ui";ctx.strokeStyle="#263449";ctx.fillStyle="#91a0b7";ctx.lineWidth=1;for(let i=0;i<=5;i++){const yy=top+i*plotH/5,val=hi-i*(hi-lo)/5;ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right+4,yy);ctx.stroke();ctx.fillText(val.toLocaleString("en-US",{maximumFractionDigits:0}),w-right+10,yy+4)}const step=plotW/chartData.length,candleW=Math.max(2,Math.min(9,step*.62));chartData.forEach((c,i)=>{const x=left+i*step+step/2,up=c.close>=c.open,color=up?"#27c997":"#ed6b78";ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();const topY=y(Math.max(c.open,c.close)),bodyH=Math.max(1,Math.abs(y(c.open)-y(c.close)));ctx.fillRect(x-candleW/2,topY,candleW,bodyH)});const last=chartData.at(-1),lastY=y(last.close);ctx.setLineDash([4,4]);ctx.strokeStyle=last.close>=last.open?"#27c997":"#ed6b78";ctx.beginPath();ctx.moveTo(left,lastY);ctx.lineTo(w-right+3,lastY);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle="#17263a";ctx.fillRect(w-right+5,lastY-10,70,20);ctx.fillStyle="#edf3ff";ctx.fillText(usd(last.close),w-right+9,lastY+4);const vols=chartData.slice(-40);const vMax=Math.max(...vols.map(c=>c.volume),1);const vw=plotW/vols.length;vols.forEach((c,i)=>{const bh=c.volume/vMax*30;ctx.fillStyle=c.close>=c.open?"#27c99755":"#ed6b7855";ctx.fillRect(left+i*vw,h-22-bh,Math.max(1,vw-1),bh)})}
-document.querySelectorAll("[data-interval]").forEach(b=>b.addEventListener("click",()=>{currentInterval=b.dataset.interval;document.querySelectorAll("[data-interval]").forEach(x=>x.classList.toggle("selected",x===b));loadChart()}));
+document.querySelectorAll("[data-interval]").forEach(button=>{
+ button.addEventListener("click",event=>{
+  event.preventDefault();
+  const interval=button.dataset.interval;
+  if(!interval)return;
+  document.querySelectorAll("[data-interval]").forEach(item=>item.classList.toggle("selected",item===button));
+  loadChart(interval);
+ });
+});
 window.addEventListener("resize",()=>drawChart());
 async function loadAnalysis(){try{const r=await fetch("/api/analysis");if(!r.ok)throw Error("Analysis API unavailable");const d=await r.json(),a=d.analysis;$("decision").textContent=a.decision;$("confidence").textContent="Confidence "+a.confidence+"%";$("regime").textContent=a.regime;$("rule").textContent=a.rule==null?"INCOMPLETE":"RULE "+a.rule;$("newsBias").textContent=(a.newsSentiment||"unknown").toUpperCase();$("reason").textContent=a.reason}catch(e){$("reason").textContent=e.message}}
 async function health(){try{$("worker").textContent=(await(await fetch("/api/health")).json()).ok?"Online":"Offline"}catch{$("worker").textContent="Offline"}}
