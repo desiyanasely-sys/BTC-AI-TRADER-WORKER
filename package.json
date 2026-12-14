@@ -1,1 +1,1 @@
-{"name":"btc-ai-trader-worker","version":"1.0.0","private":true,"type":"module","scripts":{"dev":"wrangler dev","deploy":"wrangler deploy"},"devDependencies":{"wrangler":"^4.0.0"}}
+{"name":"btc-ai-trader-worker","version":"1.0.0","private":true,"type":"module","scripts":{"dev":"wrangler dev","deploy":"wrangler d1 migrations apply DB --remote && wrangler deploy"},"devDependencies":{"wrangler":"^4.0.0"}}
