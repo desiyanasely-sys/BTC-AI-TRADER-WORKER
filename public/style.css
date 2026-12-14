@@ -68,3 +68,27 @@
 #page-learning .table-wrap{overflow-x:auto}
 #page-learning table{min-width:720px}
 #page-learning td{vertical-align:top;max-width:360px;white-space:normal;overflow-wrap:anywhere}
+
+
+/* Mobile navigation and Learning Center table layout refinement */
+.main-nav{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.main-nav::-webkit-scrollbar{display:none}
+.nav-btn{flex:0 0 auto;white-space:nowrap;min-height:40px}
+@media(max-width:650px){
+ .main-nav{gap:6px;padding:0 12px}
+ .nav-btn{padding:9px 13px;font-size:12px;line-height:1.2}
+ .page-heading{align-items:flex-start;gap:12px}
+ .page-heading .subtle-btn{flex:0 0 auto;max-width:112px;white-space:normal}
+ #page-learning .panel{padding:15px 13px}
+ #page-learning .table-wrap{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+ #page-learning table{width:max-content;min-width:900px;table-layout:fixed}
+ #page-learning th,#page-learning td{padding:12px 10px;font-size:11px;line-height:1.5;vertical-align:top}
+ #page-learning th:first-child,#page-learning td:first-child{width:165px;min-width:165px;white-space:nowrap;overflow-wrap:normal}
+ #page-learning td:not(:first-child){white-space:normal;overflow-wrap:anywhere}
+ #page-learning th:nth-child(2),#page-learning td:nth-child(2){width:145px;min-width:145px}
+ #page-learning th:nth-child(3),#page-learning td:nth-child(3){width:165px;min-width:165px}
+ #page-learning th:nth-child(4),#page-learning td:nth-child(4){width:115px;min-width:115px}
+ #page-learning th:nth-child(5),#page-learning td:nth-child(5){width:260px;min-width:260px}
+ #page-learning th:nth-child(6),#page-learning td:nth-child(6){width:260px;min-width:260px}
+ #page-learning .panel-heading{align-items:flex-start;flex-wrap:wrap}
+}
