@@ -360,11 +360,11 @@ async function runAiBrain(env){
  decision.counterEvidence=Array.isArray(decision.counterEvidence)?decision.counterEvidence:[];
  decision.missingData=Array.isArray(decision.missingData)?decision.missingData:[];
  decision.suggestedLeverage=Math.max(1,Math.min(settings.maxLeverage,Math.round(Number(decision.suggestedLeverage)||1)));
- decision.suggestedMarginPct=Math.max(0,Math.min(10,Number(decision.suggestedMarginPct)||0));
+ decision.suggestedMarginPct=Math.max(0,Math.min(50,Number(decision.suggestedMarginPct)||0));
  if(decision.decision!=="WAIT"&&(!settings.enabled||!settings.allowedDirections.includes(decision.decision)||decision.confidence<settings.minConfidence)){decision.counterEvidence.push("Keputusan ditahan oleh batas konfigurasi AI Trader.");decision.decision="WAIT";}
  const now=new Date().toISOString(),snapshot=JSON.stringify(input).slice(0,30000);
  await env.DB.prepare("INSERT INTO ai_decisions(generated_at,model,decision,confidence,reason,snapshot,result_json) VALUES(?,?,?,?,?,?,?)").bind(now,model,decision.decision,decision.confidence,String(decision.reason||"").slice(0,3000),snapshot,JSON.stringify(decision)).run();
- return {model,provider:"OpenAI Responses API",generatedAt:now,decision,inputSummary:{price:market.price,priceChange24hPct:market.change24hPct,oiChange24hPct:market.oiChange24hPct,fundingRate:market.fundingRate,paperBalance:paper.balance},result:decision,execution:"analysis-only; no paper position opened; live trading disabled"};
+ return {model,provider:"OpenAI Responses API",generatedAt:now,decision,inputSummary:{price:market.price,priceChange24hPct:market.change24hPct,oiChange24hPct:market.oiChange24hPct,fundingRate:market.fundingRate,paperBalance:paper.balance},result:decision,execution:"analysis completed; autonomous paper cycle may open a position after risk validation; live trading disabled"};
 }
 
 async function paperState(env){
@@ -401,7 +401,7 @@ async function closePaperPosition(env,position,exitPrice,exitReason){
  await env.DB.batch([env.DB.prepare("UPDATE paper_trades SET exit_price=?,pnl=?,status='closed',closed_at=?,evaluation=?,exit_reason=? WHERE id=? AND status='open'").bind(exitPrice,pnl,now,JSON.stringify(evaluation),exitReason,position.id),env.DB.prepare("UPDATE paper_account SET balance=balance+? WHERE id=1").bind(Number(position.margin)+pnl)]);
  return await paperState(env);
 }
-async function autonomousPaperCycle(env){
+async function autonomousPaperCycle(env,options={}){
  const settings=await readAiSettings(env);
  if(!settings.enabled||settings.mode!=="autonomous-paper")return {status:"inactive"};
  const position=await env.DB.prepare("SELECT * FROM paper_trades WHERE status='open' LIMIT 1").first();
@@ -414,7 +414,7 @@ async function autonomousPaperCycle(env){
   return {status:"position_monitored",price};
  }
  const recent=await env.DB.prepare("SELECT generated_at FROM ai_decisions ORDER BY id DESC LIMIT 1").first();
- if(recent?.generated_at&&Date.now()-new Date(recent.generated_at).getTime()<15*60*1000)return {status:"waiting_for_next_analysis",lastAnalysisAt:recent.generated_at};
+ if(!options.forceAnalysis&&recent?.generated_at&&Date.now()-new Date(recent.generated_at).getTime()<15*60*1000)return {status:"waiting_for_next_analysis",lastAnalysisAt:recent.generated_at};
  const analysis=await runAiBrain(env),decision=analysis.result||{};
  if(!["LONG","SHORT"].includes(decision.decision))return {status:"no_entry",decision:decision.decision,reason:decision.reason,missingData:decision.missingData||[]};
   // Missing OI/other non-critical inputs are disclosed to the AI but do not automatically veto a paper entry. Price, direction, SL/TP, and risk validation remain mandatory.
@@ -501,6 +501,7 @@ export default {async scheduled(event,env,ctx){try{await autonomousPaperCycle(en
       return response;
     }
     if(url.pathname==="/api/ai/analyze"&&request.method==="POST"){if(!env.OPENAI_API_KEY)return json({error:"OpenAI API key belum dipasang. Tambahkan Worker Secret bernama OPENAI_API_KEY di Cloudflare."},503);return json(await runAiBrain(env));}
+    if(url.pathname==="/api/ai/cycle"&&request.method==="POST"){if(!env.OPENAI_API_KEY)return json({error:"OPENAI_API_KEY belum tersedia."},503);return json(await autonomousPaperCycle(env,{forceAnalysis:true}));}
     if(url.pathname==="/api/ai/mission"&&request.method==="GET")return json(await readAiMission(env));
     if(url.pathname==="/api/ai/mission"&&request.method==="POST")return await saveAiMission(request,env);
     if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
