@@ -334,7 +334,8 @@ async function exportKnowledgeBackup(env){
  ]);
  return {format:"GPT-SOL-KNOWLEDGE-BACKUP",schemaVersion:1,exportedAt:new Date().toISOString(),notice:"Backup pengetahuan dan riwayat kerja; bukan salinan bobot/model AI.",mission,settings,paperAccount:account,decisions:decisions.results||[],paperTrades:trades.results||[],learningLog:learning.results||[],experiments:experiments.results||[]};
 }
-\nasync function paperState(env){
+
+async function paperState(env){
  const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
  const trades=await env.DB.prepare("SELECT id,side,entry_price,exit_price,margin,leverage,quantity,pnl,status,opened_at,closed_at,reason,analysis_snapshot,strategy_version,evaluation,stop_loss_price,take_profit_price,exit_reason FROM paper_trades ORDER BY id DESC LIMIT 100").all();
  return {balance:Number(account?.balance??10000),position:trades.results.find(t=>t.status==="open")||null,history:trades.results.filter(t=>t.status==="closed"),storage:"Cloudflare D1"};
