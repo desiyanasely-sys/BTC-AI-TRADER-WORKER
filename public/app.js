@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const usd=n=>Number.isFinite(Number(n))?"$"+Number(n).toLocaleString("en-US",{maximumFractionDigits:2}):"—";
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let currentPrice=null,currentInterval="15m",paper={balance:10000,position:null,history:[]},chartData=[];
-function setPage(name){document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+name));document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.page===name));if(name==="chart")drawChart();if(name==="journal")loadJournal();if(name==="settings"){loadSettings();loadMission();}}
+function setPage(name){document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+name));document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.page===name));if(name==="chart")drawChart();if(name==="journal")loadJournal();if(name==="settings"){loadSettings();loadMission();}if(name==="learning")loadLearning();}
 document.querySelectorAll(".nav-btn").forEach(b=>b.addEventListener("click",()=>setPage(b.dataset.page)));
 let marketRequestSequence=0;
 async function market(){
@@ -63,6 +63,20 @@ document.querySelectorAll("[data-interval]").forEach(button=>{
 });
 window.addEventListener("resize",()=>drawChart());
 async function runAiBrain(){const status=$("aiBrainStatus"),result=$("aiBrainResult");status.textContent="GPT Sol sedang menjalankan siklus paper trading…";result.textContent="Menganalisis data pasar mentah secara independen; 8 Rule dan News tidak digunakan.";try{const r=await fetch("/api/ai/cycle",{method:"POST"}),d=await r.json();if(!r.ok)throw Error(d.detail||d.error||"GPT Sol cycle failed");if(d.status==="position_opened"){status.textContent="GPT Sol membuka posisi paper "+d.side+".";result.innerHTML="<b>ENTRY PAPER TERBUKA: "+esc(d.side)+"</b><p>Entry: "+usd(d.entryPrice)+" · Margin: "+usd(d.margin)+" · Leverage: "+esc(d.leverage)+"x</p><p>Stop Loss: "+usd(d.stopLossPrice)+" · Take Profit: "+usd(d.takeProfitPrice)+"</p><p>Anggaran risiko: "+usd(d.riskBudget)+"</p><small>Tidak ada transaksi uang sungguhan.</small>";await loadJournal()}else if(d.status==="no_entry"){status.textContent="GPT Sol memilih WAIT; belum ada entry yang layak.";result.innerHTML="<b>KEPUTUSAN: WAIT</b><p>"+esc(d.reason||"Setup belum memenuhi syarat.")+"</p><p><b>Data belum tersedia:</b> "+esc((d.missingData||[]).join(" · "))+"</p><small>GPT Sol akan mengevaluasi kembali pada siklus berikutnya.</small>"}else{status.textContent="Siklus GPT Sol: "+esc(d.status||"selesai");result.textContent=JSON.stringify(d,null,2);await loadJournal()}}catch(e){status.textContent="GPT Sol belum berhasil menjalankan siklus";result.textContent=e.message}}
+async function loadLearning(){
+ const status=$("learningStatus");if(status)status.textContent="Memuat data pembelajaran dari Cloudflare D1…";
+ try{
+  const r=await fetch("/api/ai/learning?ts="+Date.now(),{cache:"no-store"}),d=await r.json();if(!r.ok)throw Error(d.error||"Learning API "+r.status);
+  const s=d.summary||{},put=(id,v)=>{if($(id))$(id).textContent=v;};
+  put("learnDecisions",s.decisions??0);put("learnLogs",s.learningEntries??0);put("learnTrades",s.closedTrades??0);put("learnWinRate",s.winRatePct==null?"—":Number(s.winRatePct).toFixed(1)+"%");put("learnPnl",usd(s.realizedPnl||0));put("learnExperiments",s.experiments??0);
+  const exp=$("learningExperiments"),logs=$("learningLogs"),dec=$("learningDecisions");
+  exp.innerHTML=(d.experiments||[]).length?d.experiments.map(x=>'<tr><td>'+esc(x.created_at||"—")+'</td><td>'+esc(x.name||"—")+'</td><td>'+esc(x.hypothesis||"—")+'</td><td>'+esc(x.status||"—")+'</td><td>'+esc(x.conclusion||x.next_action||"Belum dievaluasi")+'</td></tr>').join(""):'<tr><td colspan="5">Belum ada eksperimen tercatat.</td></tr>';
+  logs.innerHTML=(d.learningLog||[]).length?d.learningLog.map(x=>'<tr><td>'+esc(x.created_at||"—")+'</td><td>'+esc(x.event_type||"—")+'</td><td>'+esc(x.market_bias||"—")+'</td><td>'+(x.confidence==null?"—":esc(x.confidence)+"%")+'</td><td>'+esc(x.lesson||"—")+'</td><td>'+esc(x.next_experiment||"—")+'</td></tr>').join(""):'<tr><td colspan="6">Belum ada learning log. Jalankan GPT Sol atau tunggu siklus otomatis berikutnya.</td></tr>';
+  dec.innerHTML=(d.decisions||[]).length?d.decisions.map(x=>'<tr><td>'+esc(x.generated_at||"—")+'</td><td>'+esc(x.decision||"—")+'</td><td>'+esc(x.confidence??"—")+'%</td><td>'+esc(x.reason||"—")+'</td></tr>').join(""):'<tr><td colspan="4">Belum ada keputusan.</td></tr>';
+  if(status)status.textContent="Data diperbarui "+new Date(d.generatedAt).toLocaleString("id-ID")+". Win rate hanya menghitung paper trade yang sudah ditutup; akurasi prediksi arah belum dihitung.";
+ }catch(e){if(status)status.textContent="Gagal memuat Learning Center: "+e.message;}
+}
+$("refreshLearning").addEventListener("click",loadLearning);
 $("runAiBrain").addEventListener("click",runAiBrain);
 async function health(){try{$("worker").textContent=(await(await fetch("/api/health")).json()).ok?"Online":"Offline"}catch{$("worker").textContent="Offline"}}
 async function loadJournal(){try{const r=await fetch("/api/journal");if(!r.ok)throw Error("Journal API "+r.status);paper=await r.json();renderPaper()}catch(e){$("paperStatus").textContent=e.message}}
