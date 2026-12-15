@@ -33,28 +33,26 @@ async function getBinanceJson(path,env){
   throw new Error("Binance Futures unavailable without exhausting host retries: "+errors.join(" | "));
 }
 async function getOkxJson(path){
- const errors=[];
+ const cache=caches.default,cooldownKey=new Request("https://okx-cooldown.internal/global",{method:"GET"});
+ const cooldown=await cache.match(cooldownKey);
+ if(cooldown){const saved=await cooldown.json();if(saved.__cooldown)return [];}
  for(const host of ["https://openapi.okx.com","https://www.okx.com"]){
-  const url=host+path,cacheKey=new Request(url,{method:"GET"}),cache=caches.default;
-  const cached=await cache.match(cacheKey);
-  if(cached){
-   const saved=await cached.json();
-   if(saved.code==="0")return saved.data||[];
-   if(saved.__cooldown){errors.push(saved.__cooldown);continue;}
-  }
+  const url=host+path,cacheKey=new Request(url,{method:"GET"}),cached=await cache.match(cacheKey);
+  if(cached){const saved=await cached.json();if(saved.code==="0")return saved.data||[];if(saved.__cooldown)continue;}
   try{
    const data=await getJson(url);
    if(data.code!=="0")throw new Error("OKX API "+data.code+": "+data.msg);
    await cache.put(cacheKey,new Response(JSON.stringify(data),{headers:{"content-type":"application/json","cache-control":"public, max-age=60"}}));
    return data.data||[];
   }catch(error){
-   const message=String(error.message||error);errors.push(message);
+   const message=String(error.message||error);
    if(message.includes("HTTP 429")||message.includes("50011")){
-    await cache.put(cacheKey,new Response(JSON.stringify({__cooldown:"OKX rate limit aktif ("+message+")"}),{headers:{"content-type":"application/json","cache-control":"public, max-age=20"}}));
+    await cache.put(cooldownKey,new Response(JSON.stringify({__cooldown:"OKX rate limit aktif"}),{headers:{"content-type":"application/json","cache-control":"public, max-age=120"}}));
+    return [];
    }
   }
  }
- throw new Error("Semua domain OKX gagal: "+errors.join(" | "));
+ return [];
 }
 async function getBybitJson(path){
  const errors=[];
@@ -112,7 +110,13 @@ function marketStructure(rows){
 }
 async function getLivePrice(env){
  try{const row=await getBinanceJson("/fapi/v1/ticker/price?symbol=BTCUSDT",env);const p=Number(row.price);if(!Number.isFinite(p)||p<=0)throw new Error("Invalid Binance ticker");return p;}
- catch(e){const rows=await getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP");const p=Number(rows[0]?.last);if(!Number.isFinite(p)||p<=0)throw new Error("Binance unavailable ("+e.message+"); OKX fallback invalid");return p;}
+ catch(binanceError){
+  const rows=await getOkxJson("/api/v5/market/ticker?instId=BTC-USDT-SWAP"),okxPrice=Number(rows[0]?.last);
+  if(Number.isFinite(okxPrice)&&okxPrice>0)return okxPrice;
+  const bybit=await getBybitJson("/v5/market/tickers?category=linear&symbol=BTCUSDT"),bybitPrice=Number(bybit.list?.[0]?.lastPrice);
+  if(Number.isFinite(bybitPrice)&&bybitPrice>0)return bybitPrice;
+  throw new Error("Binance, OKX and Bybit live price unavailable: "+binanceError.message);
+ }
 }
 function ema(values,period){
   if(values.length<period) return null;
