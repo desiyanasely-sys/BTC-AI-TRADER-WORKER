@@ -394,52 +394,50 @@ async function autonomousPaperCycle(env,options={}){
   if(exitReason)return {status:"position_closed",exitReason,state:await closePaperPosition(env,position,price,exitReason)};
   return {status:"position_monitored",price};
  }
- const recent=await env.DB.prepare("SELECT generated_at FROM ai_decisions ORDER BY id DESC LIMIT 1").first();
- // Forced exploration: evaluate on every 5-minute cron cycle whenever no paper position is open.
- const analysis=await runAiBrain(env),decision=analysis.result||{};
- if(!["LONG","SHORT"].includes(decision.decision)){
-  // Convert a WAIT forecast into a clearly tagged exploratory paper direction.
-  // Direction comes from GPT Sol's independent market bias, then raw EMA alignment.
-  const market=analysis.market||{},m15=market.indicators15m||{},h1=market.indicators1h||{};
-  let exploratorySide=null,selectionBasis="";
-  if(decision.marketBias==="BULLISH"){exploratorySide="LONG";selectionBasis="GPT Sol market bias bullish";}
-  else if(decision.marketBias==="BEARISH"){exploratorySide="SHORT";selectionBasis="GPT Sol market bias bearish";}
-  else if(Number.isFinite(m15.ema20)&&Number.isFinite(m15.ema50)&&m15.ema20!==m15.ema50){
-    exploratorySide=m15.ema20>m15.ema50?"LONG":"SHORT";selectionBasis="15m EMA20/EMA50 directional tie-break";
-  }else if(Number.isFinite(h1.ema20)&&Number.isFinite(h1.ema50)&&h1.ema20!==h1.ema50){
-    exploratorySide=h1.ema20>h1.ema50?"LONG":"SHORT";selectionBasis="1h EMA20/EMA50 directional tie-break";
-  }else if(Number.isFinite(market.change24hPct)&&market.change24hPct!==0){
-    exploratorySide=market.change24hPct>0?"LONG":"SHORT";selectionBasis="24h price direction tie-break";
-  }
-  if(!exploratorySide)return {status:"no_entry",decision:"WAIT",reason:"Forced exploration paused: no usable directional market data to choose a paper side.",missingData:decision.missingData||[]};
-  decision.decision=exploratorySide;
-  decision.reason="[FORCED EXPLORATION · LOW CONVICTION] "+selectionBasis+". Original GPT Sol assessment: "+String(decision.reason||"No rationale")+". This is a deliberately exploratory paper entry, not a high-quality signal.";
-  decision.strategyIdea=String(decision.strategyIdea||"Exploratory forced-direction trial");
-  const p=Number(analysis.market?.price);
-  if(!Number.isFinite(Number(decision.stopLossPrice))||!Number.isFinite(Number(decision.takeProfitPrice))){
-    if(!Number.isFinite(p)||p<=0)return {status:"no_entry",decision:"WAIT",reason:"Forced exploration paused: live price unavailable for risk boundaries."};
-    const long=exploratorySide==="LONG",riskDistance=p*0.005,rewardDistance=riskDistance*1.5;
-    decision.stopLossPrice=long?p-riskDistance:p+riskDistance;
-    decision.takeProfitPrice=long?p+rewardDistance:p-rewardDistance;
-  }
-  decision.confidence=Math.min(Number(decision.confidence)||0,45);
-  decision.evidence=[...(decision.evidence||[]),"Forced exploration entry; low-conviction status retained for later evaluation."];
+ // Every scheduled cycle with no open position must attempt one paper entry.
+ const analysis=await runAiBrain(env),decision=analysis.result||{},market=analysis.market||{};
+ const price=await getLivePrice(env);
+ let side=["LONG","SHORT"].includes(decision.decision)?decision.decision:null;
+ let selectionBasis=side?"GPT Sol directional decision":"";
+ if(!side){
+  const m15=market.indicators15m||{},h1=market.indicators1h||{};
+  if(decision.marketBias==="BULLISH"){side="LONG";selectionBasis="GPT Sol market bias bullish";}
+  else if(decision.marketBias==="BEARISH"){side="SHORT";selectionBasis="GPT Sol market bias bearish";}
+  else if(Number.isFinite(m15.ema20)&&Number.isFinite(m15.ema50)&&m15.ema20!==m15.ema50){side=m15.ema20>m15.ema50?"LONG":"SHORT";selectionBasis="15m EMA directional tie-break";}
+  else if(Number.isFinite(h1.ema20)&&Number.isFinite(h1.ema50)&&h1.ema20!==h1.ema50){side=h1.ema20>h1.ema50?"LONG":"SHORT";selectionBasis="1h EMA directional tie-break";}
+  else if(Number.isFinite(market.change24hPct)&&market.change24hPct!==0){side=market.change24hPct>0?"LONG":"SHORT";selectionBasis="24h price direction tie-break";}
+  else {side=(Math.floor(Date.now()/300000)%2===0)?"LONG":"SHORT";selectionBasis="alternating 5-minute experimental direction because directional inputs are unavailable";}
+  decision.decision=side;
+  decision.confidence=Math.min(Number(decision.confidence)||0,35);
+  decision.reason="[FORCED PAPER EXPERIMENT · LOW CONFIDENCE] "+selectionBasis+". Original GPT Sol assessment: "+String(decision.reason||"No directional conclusion")+". Entry is exploratory and will be evaluated separately.";
+  decision.strategyIdea=String(decision.strategyIdea||"Forced directional exploration");
+  decision.evidence=[...(decision.evidence||[]),"Forced experimental paper entry; confidence remains low."];
  }
-  // Missing OI/other non-critical inputs are disclosed to the AI but do not automatically veto a paper entry. Price, direction, SL/TP, and risk validation remain mandatory.
- const price=await getLivePrice(env),stop=Number(decision.stopLossPrice),target=Number(decision.takeProfitPrice),long=decision.decision==="LONG";
- if(!Number.isFinite(price)||price<=0||!Number.isFinite(stop)||!Number.isFinite(target)||(long?(stop>=price||target<=price):(stop<=price||target>=price)))return {status:"entry_blocked",reason:"AI did not provide valid entry, stop-loss, and take-profit levels."};
+ const long=side==="LONG";
+ let stop=Number(decision.stopLossPrice),target=Number(decision.takeProfitPrice);
+ if(!Number.isFinite(stop)||!Number.isFinite(target)||(long?(stop>=price||target<=price):(stop<=price||target>=price))){
+  const riskDistance=price*0.005,rewardDistance=riskDistance*1.5;
+  stop=long?price-riskDistance:price+riskDistance;
+  target=long?price+rewardDistance:price-rewardDistance;
+  decision.reason=String(decision.reason||"")+" Default experimental risk boundaries applied (0.5% stop distance, 1.5R target).";
+ }
+ if(!Number.isFinite(price)||price<=0)return {status:"entry_blocked",reason:"Live price unavailable; cannot safely create a paper position."};
  const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first(),equity=Number(account?.balance||0);
- const leverage=Math.max(5,Math.min(Math.max(5,settings.maxLeverage),Math.round(Number(decision.suggestedLeverage)||5))),riskBudget=equity*settings.riskPerTradePct/100;
- const riskPerMargin=leverage*Math.abs(price-stop)/price,maxMarginByRisk=riskPerMargin>0?riskBudget/riskPerMargin:0;
+ const leverage=Math.max(5,Math.min(Math.max(5,settings.maxLeverage),Math.round(Number(decision.suggestedLeverage)||5)));
+ const riskBudget=equity*settings.riskPerTradePct/100;
+ const riskPerMargin=leverage*Math.abs(price-stop)/price;
+ const maxMarginByRisk=riskPerMargin>0?riskBudget/riskPerMargin:0;
  const isConfident=Number(decision.confidence)>=settings.minConfidence;
- const requestedMarginPct=Math.min(50,Math.max(isConfident?10:0,Number(decision.suggestedMarginPct)||0));
+ const requestedMarginPct=Math.min(50,Math.max(isConfident?10:10,Number(decision.suggestedMarginPct)||10));
  const requestedMargin=equity*requestedMarginPct/100;
  const margin=Math.min(requestedMargin,maxMarginByRisk,equity*0.50);
- const minimumConfidentMargin=equity*0.10;
- if(!Number.isFinite(margin)||margin<10||(isConfident&&margin+0.000001<minimumConfidentMargin))return {status:"entry_blocked",reason:isConfident?"Confidence is sufficient, but the 10% minimum margin would exceed the configured risk cap. GPT Sol must wait rather than violate risk limits.":"Position size would be below minimum or exceed the configured risk cap.",requestedMarginPct,maximumMarginAllowedPct:equity>0?maxMarginByRisk/equity*100:0,minimumMarginPct:isConfident?10:0};
+ if(!Number.isFinite(margin)||margin<10)return {status:"entry_blocked",reason:"Risk cap or available equity cannot support the minimum paper margin; safety limits take priority over forced entry.",requestedMarginPct,maximumMarginAllowedPct:equity>0?maxMarginByRisk/equity*100:0};
  const quantity=margin*leverage/price,now=new Date().toISOString();
- await env.DB.batch([env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),env.DB.prepare("INSERT INTO paper_trades(side,entry_price,margin,leverage,quantity,status,opened_at,reason,analysis_snapshot,strategy_version,stop_loss_price,take_profit_price) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?)").bind(decision.decision,price,margin,leverage,quantity,now,String(decision.reason||"Autonomous paper decision").slice(0,3000),JSON.stringify(analysis).slice(0,12000),"autonomous-paper-v1",stop,target)]);
- return {status:"position_opened",side:decision.decision,entryPrice:price,margin,leverage,stopLossPrice:stop,takeProfitPrice:target,riskBudget};
+ await env.DB.batch([
+  env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),
+  env.DB.prepare("INSERT INTO paper_trades(side,entry_price,margin,leverage,quantity,status,opened_at,reason,analysis_snapshot,strategy_version,stop_loss_price,take_profit_price) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?)").bind(side,price,margin,leverage,quantity,now,String(decision.reason||"Autonomous paper decision").slice(0,3000),JSON.stringify(analysis).slice(0,12000),"autonomous-paper-forced-entry-v2",stop,target)
+ ]);
+ return {status:"position_opened",side,entryPrice:price,margin,leverage,stopLossPrice:stop,takeProfitPrice:target,riskBudget,confidence:decision.confidence,selectionBasis,strategyVersion:"autonomous-paper-forced-entry-v2"};
 }
 async function paperClose(env){
  const position=await env.DB.prepare("SELECT * FROM paper_trades WHERE status='open' LIMIT 1").first();
