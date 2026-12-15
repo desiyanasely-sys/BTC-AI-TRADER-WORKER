@@ -303,7 +303,7 @@ async function runAiBrain(env){
  decision.evidence=Array.isArray(decision.evidence)?decision.evidence:[];
  decision.counterEvidence=Array.isArray(decision.counterEvidence)?decision.counterEvidence:[];
  decision.missingData=Array.isArray(decision.missingData)?decision.missingData:[];
- decision.suggestedLeverage=Math.max(1,Math.min(settings.maxLeverage,Math.round(Number(decision.suggestedLeverage)||1)));
+ decision.suggestedLeverage=Math.max(5,Math.min(Math.max(5,settings.maxLeverage),Math.round(Number(decision.suggestedLeverage)||5)));
  decision.suggestedMarginPct=Math.max(0,Math.min(50,Number(decision.suggestedMarginPct)||0));
  if(decision.decision!=="WAIT"&&(!settings.enabled||!settings.allowedDirections.includes(decision.decision)||decision.confidence<settings.minConfidence)){decision.counterEvidence.push("Keputusan ditahan oleh batas konfigurasi AI Trader.");decision.decision="WAIT";}
  const now=new Date().toISOString(),snapshot=JSON.stringify(input).slice(0,30000);
@@ -360,8 +360,8 @@ async function paperOpen(request,env){
  const settings=await readAiSettings(env);
  if(!settings.enabled)return json({error:"AI Trader is disabled in settings."},403);
  if(!settings.allowedDirections.includes(side))return json({error:"This direction is disabled in AI Trader settings."},403);
- if(!Number.isInteger(leverage)||leverage>settings.maxLeverage)return json({error:"Leverage exceeds the configured maximum of "+settings.maxLeverage+"x."},400);
- if(!["LONG","SHORT"].includes(side)||!Number.isFinite(margin)||margin<10||!Number.isInteger(leverage)||leverage<1||leverage>20)return json({error:"Invalid side, margin (min 10), or leverage (1-20)."},400);
+ if(!Number.isInteger(leverage)||leverage<5||leverage>settings.maxLeverage)return json({error:"Paper leverage must be at least 5x and no more than the configured maximum of "+settings.maxLeverage+"x."},400);
+ if(!["LONG","SHORT"].includes(side)||!Number.isFinite(margin)||margin<10||!Number.isInteger(leverage)||leverage<5||leverage>20)return json({error:"Invalid side, margin (min 10), or leverage (5-20)."},400);
  const price=await getLivePrice(env),account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
  const existing=await env.DB.prepare("SELECT id FROM paper_trades WHERE status='open' LIMIT 1").first();
  if(existing)return json({error:"A paper position is already open."},409);
@@ -462,7 +462,7 @@ async function saveAiMission(request,env){
 }
 async function readAiSettings(env){
  const row=await env.DB.prepare("SELECT enabled,mode,allowed_directions,min_confidence,max_leverage,risk_per_trade_pct,require_news_confirmation,updated_at FROM ai_settings WHERE id=1").first();
- return {enabled:Boolean(row?.enabled??1),mode:row?.mode??"assisted",allowedDirections:(row?.allowed_directions??"LONG,SHORT").split(","),minConfidence:Number(row?.min_confidence??70),maxLeverage:Number(row?.max_leverage??3),riskPerTradePct:Number(row?.risk_per_trade_pct??1),requireNewsConfirmation:Boolean(row?.require_news_confirmation??1),updatedAt:row?.updated_at??null};
+ return {enabled:Boolean(row?.enabled??1),mode:row?.mode??"assisted",allowedDirections:(row?.allowed_directions??"LONG,SHORT").split(","),minConfidence:Number(row?.min_confidence??70),maxLeverage:Math.max(5,Number(row?.max_leverage??5)),riskPerTradePct:Number(row?.risk_per_trade_pct??1),requireNewsConfirmation:Boolean(row?.require_news_confirmation??1),updatedAt:row?.updated_at??null};
 }
 async function saveAiSettings(request,env){
  const body=await request.json();
@@ -471,7 +471,7 @@ async function saveAiSettings(request,env){
  const directions=Array.isArray(body.allowedDirections)?body.allowedDirections.filter(x=>["LONG","SHORT"].includes(x)):null;
  const minConfidence=Number(body.minConfidence),maxLeverage=Number(body.maxLeverage),risk=Number(body.riskPerTradePct);
  const news=body.requireNewsConfirmation===true?1:body.requireNewsConfirmation===false?0:null;
- if(enabled===null||!mode||!directions||directions.length===0||!Number.isInteger(minConfidence)||minConfidence<0||minConfidence>100||!Number.isInteger(maxLeverage)||maxLeverage<1||maxLeverage>20||!Number.isFinite(risk)||risk<=0||risk>20||news===null)return json({error:"Invalid AI settings."},400);
+ if(enabled===null||!mode||!directions||directions.length===0||!Number.isInteger(minConfidence)||minConfidence<0||minConfidence>100||!Number.isInteger(maxLeverage)||maxLeverage<5||maxLeverage>20||!Number.isFinite(risk)||risk<=0||risk>20||news===null)return json({error:"Invalid AI settings."},400);
  const now=new Date().toISOString();
  await env.DB.prepare("UPDATE ai_settings SET enabled=?,mode=?,allowed_directions=?,min_confidence=?,max_leverage=?,risk_per_trade_pct=?,require_news_confirmation=?,updated_at=? WHERE id=1").bind(enabled,mode,directions.join(","),minConfidence,maxLeverage,risk,news,now).run();
  return json(await readAiSettings(env));
