@@ -365,7 +365,7 @@ async function paperOpen(request,env){
  const price=await getLivePrice(env),account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first();
  const existing=await env.DB.prepare("SELECT id FROM paper_trades WHERE status='open' LIMIT 1").first();
  if(existing)return json({error:"A paper position is already open."},409);
- if(!account||Number(account.balance)<margin)return json({error:"Insufficient paper balance."},400);
+ if(!account)return json({error:"Paper account is unavailable."},400); const minimumMargin=Number(account.balance)*0.10; if(margin<minimumMargin)return json({error:"Margin minimum is 10% of available paper equity: "+minimumMargin.toFixed(2)+" USDT."},400); if(Number(account.balance)<margin)return json({error:"Insufficient paper balance."},400);
  const quantity=margin*leverage/price,now=new Date().toISOString();
  await env.DB.batch([
   env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),
@@ -431,7 +431,7 @@ async function autonomousPaperCycle(env,options={}){
  const requestedMarginPct=Math.min(50,Math.max(isConfident?10:10,Number(decision.suggestedMarginPct)||10));
  const requestedMargin=equity*requestedMarginPct/100;
  const margin=Math.min(requestedMargin,maxMarginByRisk,equity*0.50);
- if(!Number.isFinite(margin)||margin<10)return {status:"entry_blocked",reason:"Risk cap or available equity cannot support the minimum paper margin; safety limits take priority over forced entry.",requestedMarginPct,maximumMarginAllowedPct:equity>0?maxMarginByRisk/equity*100:0};
+ if(!Number.isFinite(margin)||margin<equity*0.10)return {status:"entry_blocked",reason:"Risk cap or available equity cannot support the required minimum margin of 10% of paper equity; safety limits take priority over forced entry.",requestedMarginPct,maximumMarginAllowedPct:equity>0?maxMarginByRisk/equity*100:0};
  const quantity=margin*leverage/price,now=new Date().toISOString();
  await env.DB.batch([
   env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),
