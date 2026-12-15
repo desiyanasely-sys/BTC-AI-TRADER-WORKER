@@ -431,8 +431,12 @@ async function autonomousPaperCycle(env,options={}){
  const account=await env.DB.prepare("SELECT balance FROM paper_account WHERE id=1").first(),equity=Number(account?.balance||0);
  const leverage=Math.max(5,Math.min(Math.max(5,settings.maxLeverage),Math.round(Number(decision.suggestedLeverage)||5))),riskBudget=equity*settings.riskPerTradePct/100;
  const riskPerMargin=leverage*Math.abs(price-stop)/price,maxMarginByRisk=riskPerMargin>0?riskBudget/riskPerMargin:0;
- const requestedMargin=equity*Math.min(50,Math.max(0,Number(decision.suggestedMarginPct)||0))/100,margin=Math.min(requestedMargin,maxMarginByRisk,equity*0.50);
- if(!Number.isFinite(margin)||margin<10)return {status:"entry_blocked",reason:"Position size would be below minimum or exceed the configured risk cap."};
+ const isConfident=Number(decision.confidence)>=settings.minConfidence;
+ const requestedMarginPct=Math.min(50,Math.max(isConfident?10:0,Number(decision.suggestedMarginPct)||0));
+ const requestedMargin=equity*requestedMarginPct/100;
+ const margin=Math.min(requestedMargin,maxMarginByRisk,equity*0.50);
+ const minimumConfidentMargin=equity*0.10;
+ if(!Number.isFinite(margin)||margin<10||(isConfident&&margin+0.000001<minimumConfidentMargin))return {status:"entry_blocked",reason:isConfident?"Confidence is sufficient, but the 10% minimum margin would exceed the configured risk cap. GPT Sol must wait rather than violate risk limits.":"Position size would be below minimum or exceed the configured risk cap.",requestedMarginPct,maximumMarginAllowedPct:equity>0?maxMarginByRisk/equity*100:0,minimumMarginPct:isConfident?10:0};
  const quantity=margin*leverage/price,now=new Date().toISOString();
  await env.DB.batch([env.DB.prepare("UPDATE paper_account SET balance=balance-? WHERE id=1").bind(margin),env.DB.prepare("INSERT INTO paper_trades(side,entry_price,margin,leverage,quantity,status,opened_at,reason,analysis_snapshot,strategy_version,stop_loss_price,take_profit_price) VALUES(?,?,?,?,?,'open',?,?,?,?,?,?)").bind(decision.decision,price,margin,leverage,quantity,now,String(decision.reason||"Autonomous paper decision").slice(0,3000),JSON.stringify(analysis).slice(0,12000),"autonomous-paper-v1",stop,target)]);
  return {status:"position_opened",side:decision.decision,entryPrice:price,margin,leverage,stopLossPrice:stop,takeProfitPrice:target,riskBudget};
