@@ -503,44 +503,66 @@ async function getChart(url,env){
 }
 
 
-export default {async scheduled(event,env,ctx){try{await autonomousPaperCycle(env);}catch(error){console.error('Autonomous paper cycle failed:',error.message);}},async fetch(request,env,ctx){
-  const url=new URL(request.url);
-  try{
-    if(url.pathname==="/api/chart"&&request.method==="GET"){
-      const cacheKey=new Request(url.toString(),{method:"GET"});
-      const edgeCache=caches.default;
-      const cached=await edgeCache.match(cacheKey);
-      if(cached)return cached;
-      const payload=await getChart(url,env);
-      const response=new Response(JSON.stringify(payload,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"public, max-age=60"}});
-      await edgeCache.put(cacheKey,response.clone());
-      return response;
-    }
-    if(url.pathname==="/api/ai/analyze"&&request.method==="POST"){if(!env.OPENAI_API_KEY)return json({error:"OpenAI API key belum dipasang. Tambahkan Worker Secret bernama OPENAI_API_KEY di Cloudflare."},503);return json(await runAiBrain(env));}
-    if(url.pathname==="/api/ai/cycle"&&request.method==="POST"){if(!env.OPENAI_API_KEY)return json({error:"OPENAI_API_KEY belum tersedia."},503);return json(await autonomousPaperCycle(env,{forceAnalysis:true}));}
-    if(url.pathname==="/api/ai/mission"&&request.method==="GET")return json(await readAiMission(env));
-    if(url.pathname==="/api/ai/mission"&&request.method==="POST")return await saveAiMission(request,env);
-    if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
-    if(url.pathname==="/api/ai/settings"&&request.method==="POST")return await saveAiSettings(request,env);
-    if(url.pathname==="/api/ai/learning"&&request.method==="GET")return json(await getLearningDashboard(env));
-    if(url.pathname==="/api/knowledge/backup"&&request.method==="GET"){const backup=await exportKnowledgeBackup(env);return new Response(JSON.stringify(backup,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","content-disposition":"attachment; filename=\"gpt-sol-knowledge-backup.json\"","cache-control":"no-store"}});}
-    if(url.pathname==="/api/journal"&&request.method==="GET")return json(await paperState(env));
-    if(url.pathname==="/api/paper/state"&&request.method==="GET")return json(await paperState(env));
-    if(url.pathname==="/api/paper/open"&&request.method==="POST")return await paperOpen(request,env);
-    if(url.pathname==="/api/paper/close"&&request.method==="POST")return await paperClose(env);
-    if(url.pathname==="/api/health")return json({ok:true,service:"BTC AI Trader Worker",runtime:"Cloudflare Workers",mode:"paper-trading-only",timestamp:new Date().toISOString()});
-    if(url.pathname==="/api/market/diagnostics")return json(await marketDiagnostics(env));
-    if(url.pathname==="/api/market")return json(await getMarket(env));
-    if(url.pathname==="/api/news")return json(await getNews());
-    if(url.pathname==="/api/analysis"){
-      const [market,news,settings]=await Promise.all([getMarket(env),getNews(),readAiSettings(env)]);
-      const analysis=analyze(market,news);
-      analysis.inputs={market,news};
-      if(!settings.enabled||!settings.allowedDirections.includes(analysis.decision)||analysis.confidence<settings.minConfidence){if(analysis.decision!=="WAIT")analysis.counterEvidence.push("Keputusan ditahan oleh konfigurasi AI Trader.");analysis.decision="WAIT";}
-      analysis.settingsApplied={enabled:settings.enabled,mode:settings.mode,minConfidence:settings.minConfidence,allowedDirections:settings.allowedDirections};
-      return json({market,analysis,settings});
-    }
-    if(url.pathname==="/api/telegram/signals"&&request.method==="GET")return json(await getTelegramSignals());
-    return env.ASSETS.fetch(request);
-  }catch(error){return json({error:"Worker request failed",detail:error.message},500);}
-}};
+function corsFor(request){
+ const origin=request.headers.get("Origin")||"";
+ try{
+  const u=new URL(origin);
+  if(u.protocol==="https:"&&(u.hostname==="bit-3em.pages.dev"||u.hostname.endsWith(".bit-3em.pages.dev"))){
+   return {"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"content-type, authorization","access-control-max-age":"86400","vary":"Origin"};
+  }
+ }catch{}
+ return {};
+}
+async function handleWorkerRequest(request,env,ctx){
+const url=new URL(request.url);
+try{
+  if(url.pathname==="/api/chart"&&request.method==="GET"){
+    const cacheKey=new Request(url.toString(),{method:"GET"});
+    const edgeCache=caches.default;
+    const cached=await edgeCache.match(cacheKey);
+    if(cached)return cached;
+    const payload=await getChart(url,env);
+    const response=new Response(JSON.stringify(payload,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"public, max-age=60"}});
+    await edgeCache.put(cacheKey,response.clone());
+    return response;
+  }
+  if(url.pathname==="/api/ai/analyze"&&request.method==="POST"){if(!env.OPENAI_API_KEY)return json({error:"OpenAI API key belum dipasang. Tambahkan Worker Secret bernama OPENAI_API_KEY di Cloudflare."},503);return json(await runAiBrain(env));}
+  if(url.pathname==="/api/ai/cycle"&&request.method==="POST"){if(!env.OPENAI_API_KEY)return json({error:"OPENAI_API_KEY belum tersedia."},503);return json(await autonomousPaperCycle(env,{forceAnalysis:true}));}
+  if(url.pathname==="/api/ai/mission"&&request.method==="GET")return json(await readAiMission(env));
+  if(url.pathname==="/api/ai/mission"&&request.method==="POST")return await saveAiMission(request,env);
+  if(url.pathname==="/api/ai/settings"&&request.method==="GET")return json(await readAiSettings(env));
+  if(url.pathname==="/api/ai/settings"&&request.method==="POST")return await saveAiSettings(request,env);
+  if(url.pathname==="/api/ai/learning"&&request.method==="GET")return json(await getLearningDashboard(env));
+  if(url.pathname==="/api/knowledge/backup"&&request.method==="GET"){const backup=await exportKnowledgeBackup(env);return new Response(JSON.stringify(backup,null,2),{status:200,headers:{"content-type":"application/json; charset=utf-8","content-disposition":"attachment; filename=\"gpt-sol-knowledge-backup.json\"","cache-control":"no-store"}});}
+  if(url.pathname==="/api/journal"&&request.method==="GET")return json(await paperState(env));
+  if(url.pathname==="/api/paper/state"&&request.method==="GET")return json(await paperState(env));
+  if(url.pathname==="/api/paper/open"&&request.method==="POST")return await paperOpen(request,env);
+  if(url.pathname==="/api/paper/close"&&request.method==="POST")return await paperClose(env);
+  if(url.pathname==="/api/health")return json({ok:true,service:"BTC AI Trader Worker",runtime:"Cloudflare Workers",mode:"paper-trading-only",timestamp:new Date().toISOString()});
+  if(url.pathname==="/api/market/diagnostics")return json(await marketDiagnostics(env));
+  if(url.pathname==="/api/market")return json(await getMarket(env));
+  if(url.pathname==="/api/news")return json(await getNews());
+  if(url.pathname==="/api/analysis"){
+    const [market,news,settings]=await Promise.all([getMarket(env),getNews(),readAiSettings(env)]);
+    const analysis=analyze(market,news);
+    analysis.inputs={market,news};
+    if(!settings.enabled||!settings.allowedDirections.includes(analysis.decision)||analysis.confidence<settings.minConfidence){if(analysis.decision!=="WAIT")analysis.counterEvidence.push("Keputusan ditahan oleh konfigurasi AI Trader.");analysis.decision="WAIT";}
+    analysis.settingsApplied={enabled:settings.enabled,mode:settings.mode,minConfidence:settings.minConfidence,allowedDirections:settings.allowedDirections};
+    return json({market,analysis,settings});
+  }
+  if(url.pathname==="/api/telegram/signals"&&request.method==="GET")return json(await getTelegramSignals());
+  return env.ASSETS.fetch(request);
+}catch(error){return json({error:"Worker request failed",detail:error.message},500);}
+
+}
+export default {
+ async scheduled(event,env,ctx){try{await autonomousPaperCycle(env);}catch(error){console.error("Autonomous paper cycle failed:",error.message);}},
+ async fetch(request,env,ctx){
+  const cors=corsFor(request);
+  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+  const response=await handleWorkerRequest(request,env,ctx);
+  const headers=new Headers(response.headers);
+  for(const [key,value] of Object.entries(cors))headers.set(key,value);
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+ }
+};
